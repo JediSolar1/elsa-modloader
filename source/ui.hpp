@@ -1,0 +1,19 @@
+#pragma once
+#include "elsa.hpp"
+constexpr int kW = 1280, kH = 720;
+enum Font { R17, R20, B20, B23, B28, X42 };
+enum Icon { Tick, Cross, Puzzle, Restart, Down, Alert, Gear, MapPin, Shirt, Shop };
+constexpr u32 Rgb(u32 v) { return (v >> 16 & 255) | (v & 0xff00) | (v & 255) << 16 | 0xff000000; }       // 0xRRGGBB -> canvas
+constexpr u32 Alpha(u32 c, u32 a) { return (c & 0xffffff) | a << 24; }
+constexpr u32 kInk = Rgb(0x234255), kNavy = Rgb(0x015164), kTeal = Rgb(0x02a0a4), kOrange = Rgb(0xf7a63b), kYellow = Rgb(0xffd98f), kWhite = Rgb(0xffffff), kMint = Rgb(0xe6f3f1), kGrey = Rgb(0x5f7885);
+extern u32* g_px;
+void Fill(int x, int y, int w, int h, u32 c);
+void Round(f32 x, f32 y, f32 w, f32 h, f32 r, u32 c);
+int TextWidth(Font f, const char* s, int n = 1 << 30);
+int Print(Font f, int x, int y, u32 c, const char* s, int room = 4000);       // y = base line; returns the x after the text; too long text ends in "..."
+void Centre(Font f, int cx, int y, u32 c, const char* s, int room);
+int Wrap(Font f, int x, int y, int w, int step, int lines, u32 c, const char* s);
+void DrawIcon(Icon i, bool big, int x, int y, u32 c);
+void Backdrop();
+bool Picture(const char* path, int x, int y, int w, int h, u32 fade, int inset, f32 round);          // QOI file with exactly w x h pixels
+void DropPictures();

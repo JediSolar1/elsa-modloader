@@ -1,0 +1,75 @@
+// Shows the menu picture: just before the game hands a finished frame to the screen, the picture is copied over it. No shaders needed.
+#include "ui.hpp"
+static void* (*s_get)(void*, const char*); static void* s_device; static void* s_tex[8]; static int s_texCount, s_failed;
+alignas(0x1000) static u8 s_frame[1920 * 1080 * 4], s_cmdMem[4][0x1000]; static u32 s_canvas[kW * kH];
+struct Obj { alignas(16) u8 b[0x200]; }; static Obj s_pool, s_cmdPool, s_builder, s_cmd[4]; alignas(16) static u8 s_control[4][0x1000];
+static bool s_made; static int s_turn; static u64 s_address;
+static void (*o_present)(void*, void*, int); static void (*o_setTextures)(void*, int, void* const*);
+template <class T> static T Get(const char* n) { return (T)s_get(s_device, n); }
+#define NVN(ret, name, ...) static ret (*p_##name)(__VA_ARGS__)
+NVN(void, PoolSetDefaults, void*); NVN(void, PoolSetDevice, void*, void*); NVN(void, PoolSetFlags, void*, int); NVN(void, PoolSetStorage, void*, void*, size_t); NVN(u8, PoolInit, void*, const void*); NVN(u64, PoolAddress, const void*); NVN(void, PoolFlush, const void*, long, size_t);
+NVN(u8, CmdInit, void*, void*); NVN(void, CmdMemory, void*, const void*, long, size_t); NVN(void, CmdControl, void*, void*, size_t); NVN(void, CmdBegin, void*); NVN(u64, CmdEnd, void*); NVN(void, CmdBarrier, void*, int); NVN(void, CmdRow, void*, long); NVN(long, CmdGetRow, const void*);
+struct Region { int x, y, z, w, h, d; }; NVN(void, CmdCopy, void*, u64, const void*, const void*, const Region*, int); NVN(void, Submit, void*, int, const u64*); NVN(int, TexWidth, const void*); NVN(int, TexHeight, const void*); NVN(int, TexFormat, const void*); struct Rect { int x, y, w, h; }; NVN(void, WindowCrop, const void*, Rect*);
+static bool MakePool(Obj& pool, void* mem, size_t size, int flags) { p_PoolSetDefaults(&s_builder); p_PoolSetDevice(&s_builder, s_device); p_PoolSetFlags(&s_builder, flags); p_PoolSetStorage(&s_builder, mem, size); return p_PoolInit(&pool, &s_builder); }
+static bool Make() {
+    if (s_made) return true; if (s_failed) return false; s_failed = 1;
+#define G(v, n) if (!(p_##v = Get<decltype(p_##v)>("nvn" n))) { Log("missing nvn" n); return false; }
+    G(PoolSetDefaults, "MemoryPoolBuilderSetDefaults") G(PoolSetDevice, "MemoryPoolBuilderSetDevice") G(PoolSetFlags, "MemoryPoolBuilderSetFlags") G(PoolSetStorage, "MemoryPoolBuilderSetStorage") G(PoolInit, "MemoryPoolInitialize") G(PoolAddress, "MemoryPoolGetBufferAddress") G(PoolFlush, "MemoryPoolFlushMappedRange")
+    G(CmdInit, "CommandBufferInitialize") G(CmdMemory, "CommandBufferAddCommandMemory") G(CmdControl, "CommandBufferAddControlMemory") G(CmdBegin, "CommandBufferBeginRecording") G(CmdEnd, "CommandBufferEndRecording") G(CmdBarrier, "CommandBufferBarrier") G(CmdRow, "CommandBufferSetCopyRowStride") G(CmdGetRow, "CommandBufferGetCopyRowStride")
+    G(CmdCopy, "CommandBufferCopyBufferToTexture") G(Submit, "QueueSubmitCommands") G(TexWidth, "TextureGetWidth") G(TexHeight, "TextureGetHeight") G(TexFormat, "TextureGetFormat") G(WindowCrop, "WindowGetCrop")
+    if (!MakePool(s_pool, s_frame, (sizeof s_frame + 0xfff) & ~0xfffull, 4 | 0x10)) { Log("nvn: no picture memory"); return false; }
+    if (!MakePool(s_cmdPool, s_cmdMem, sizeof s_cmdMem, 2 | 0x20)) { Log("nvn: no command memory"); return false; }
+    for (auto& c : s_cmd) if (!p_CmdInit(&c, s_device)) { Log("nvn: no command buffer"); return false; }
+    s_address = p_PoolAddress(&s_pool); s_made = true; Log("menu graphics ready, screen format", "", p_TexFormat(s_tex[0])); return true;
+}
+static void Stretch(int w, int h) {                                     // 1280 x 720 canvas -> screen size, smooth
+    u32* out = (u32*)s_frame; if (w == kW && h == kH) { memcpy(out, s_canvas, sizeof s_canvas); return; }
+    static u16 fx[1920], ix[1920]; for (int x = 0; x < w; x++) { u32 p = (u32)(((2 * x + 1) * (u64)kW * 256) / (2 * w)); p = p < 128 ? 0 : p - 128; ix[x] = p >> 8; fx[x] = p & 255; if (ix[x] >= kW - 1) ix[x] = kW - 2, fx[x] = 256; }
+    for (int y = 0; y < h; y++) {
+        u32 p = (u32)(((2 * y + 1) * (u64)kH * 256) / (2 * h)); p = p < 128 ? 0 : p - 128; u32 iy = p >> 8, fy = p & 255; if (iy >= kH - 1) iy = kH - 2, fy = 256;
+        const u32 *a = s_canvas + iy * kW, *b = a + kW; u32* o = out + y * w;
+        for (int x = 0; x < w; x++) {
+            u32 i = ix[x], f = fx[x]; auto row = [&](u32 p0, u32 p1, u32& rb, u32& g) { rb = (((p0 & 0xff00ff) * (256 - f) + (p1 & 0xff00ff) * f) >> 8) & 0xff00ff; g = (((p0 >> 8 & 255) * (256 - f) + (p1 >> 8 & 255) * f) >> 8); };
+            u32 r0, g0, r1, g1; row(a[i], a[i + 1], r0, g0); row(b[i], b[i + 1], r1, g1);
+            o[x] = (((r0 * (256 - fy) + r1 * fy) >> 8) & 0xff00ff) | ((g0 * (256 - fy) + g1 * fy) >> 8) << 8 | 0xff000000;
+        }
+    }
+}
+static void My_Present(void* queue, void* window, int index) {
+    if (MenuVisible() && index >= 0 && index < s_texCount && s_tex[index] && Make()) {
+        void* t = s_tex[index]; int w = p_TexWidth(t), h = p_TexHeight(t); static int lw, lh;
+        Rect v = {0, 0, 0, 0}; p_WindowCrop(window, &v);                // handheld: the game keeps a 1920 x 1080 picture and shows 1280 x 720 of it
+        if (v.w > 0 && v.h > 0 && v.x >= 0 && v.y >= 0 && v.x + v.w <= w && v.y + v.h <= h) { w = v.w; h = v.h; } else v.x = v.y = 0;
+        if (w <= 1920 && h <= 1080) {
+            if (MenuFrame(s_canvas) || w != lw || h != lh) { Stretch(w, h); p_PoolFlush(&s_pool, 0, (size_t)w * h * 4); lw = w; lh = h; }
+            int k = s_turn = (s_turn + 1) % 4; void* c = &s_cmd[k]; Region r = {v.x, v.y, 0, w, h, 1};
+            p_CmdMemory(c, &s_cmdPool, k * 0x1000, 0x1000); p_CmdControl(c, s_control[k], 0x1000); p_CmdBegin(c);
+            p_CmdBarrier(c, 1 | 0x10); p_CmdRow(c, w * 4); p_CmdCopy(c, s_address, t, nullptr, &r, 0); p_CmdBarrier(c, 1 | 0x10);
+            u64 handle = p_CmdEnd(c); p_Submit(queue, 1, &handle);
+        }
+    }
+    o_present(queue, window, index);
+}
+static void My_SetTextures(void* builder, int n, void* const* t) { s_texCount = n > 8 ? 8 : n; for (int i = 0; i < s_texCount; i++) s_tex[i] = t[i]; o_setTextures(builder, n, t); }
+static void* My_Get(void* device, const char* name) {
+    if (device) s_device = device; void* p = s_get(device, name); if (!p) return p;
+    if (StrEq(name, "nvnDeviceGetProcAddress")) return (void*)My_Get;
+    if (StrEq(name, "nvnQueuePresentTexture")) { o_present = (decltype(o_present))p; return (void*)My_Present; }
+    if (StrEq(name, "nvnWindowBuilderSetTextures")) { o_setTextures = (decltype(o_setTextures))p; return (void*)My_SetTextures; }
+    return p;
+}
+void* GfxBootstrap(const char* name) { void* p = nvnBootstrapLoader(name); if (p && StrEq(name, "nvnDeviceGetProcAddress")) { s_get = (decltype(s_get))p; return (void*)My_Get; } return p; }
+
+// ---------------------------------------------------------------- controllers: while the menu is open the game sees no buttons
+using namespace nn::hid; static u32 s_release;
+template <class S> static int States(S* out, int room, const u32& id) {
+    int n = GetNpadStates(out, room, id); if (n <= 0) return n;
+    bool menu = MenuVisible(); u64 all = out[0].buttons; if (menu) MenuInput(out[0].buttons, out[0].lx, out[0].ly);
+    u32 bit = 1u << (id & 31); if (menu || MenuVisible()) s_release = ~0u; else if (!(all & 0xffff)) s_release &= ~bit;      // the button that closed the menu must not reach the game
+    if (menu || (s_release & bit)) for (int i = 0; i < n; i++) { out[i].buttons = 0; out[i].lx = out[i].ly = out[i].rx = out[i].ry = 0; }
+    return n;
+}
+void HookInput() {
+    At<void*>(0x360ec40) = (void*)States<NpadFullKeyState>; At<void*>(0x360ec48) = (void*)States<NpadJoyLeftState>; At<void*>(0x360ec50) = (void*)States<NpadJoyRightState>;
+    At<void*>(0x360ec58) = (void*)States<NpadHandheldState>; At<void*>(0x360ec60) = (void*)States<NpadJoyDualState>;
+}

@@ -1,0 +1,8 @@
+build/
+__pycache__/
+*.nso
+main
+sdk
+subsdk*
+rtld
+*.keys
