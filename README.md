@@ -14,13 +14,19 @@ Changes start after you close and restart the game. ELSA tells you when that is 
 
 ## Install
 
-1. Unpack [ELSA-Modloader-0.1.3.zip](download/ELSA-Modloader-0.1.3.zip) to the root of the SD card.
+1. Unpack [ELSA-Modloader-0.1.4.zip](download/ELSA-Modloader-0.1.4.zip) to the root of the SD card.
 2. Put mods into `sd:/elsa/mods/`, one folder per mod, or get them from the Store tab.
 3. Start the game and choose **ELSA - Modloader** on the title screen.
 
 Remove other Switch Sports mods first: an outfit made for LayeredFS keeps its old ID and does not go through ELSA. A second plugin that uses `subsdk1` or its own `main.npdm` cannot be installed at the same time.
 
 **Offline play only.** Use Play Locally. ELSA closes Play with Friends while a mod is on, and removes Play Globally from the title screen.
+
+### Update
+
+From 0.1.4 on, ELSA updates itself: open the **Store** tab, choose the ELSA card and press A when it says Update, then close and restart the game. Older versions need the zip file once more.
+
+ELSA downloads and checks the whole update before it replaces anything. The files of the version before stay in `sd:/elsa/old/`. If the console is switched off in the middle of an update, ELSA finishes it or goes back to the old version at the next start. In the worst case the game starts without mods; then unpack the zip file again.
 
 To uninstall, delete `atmosphere/contents/0100D2F00D5C0000/exefs/subsdk1` and `main.npdm`, and every folder in `atmosphere/exefs_patches` whose name starts with `ELSA`. Delete them together: the patch without the plugin stops the game.
 
@@ -88,6 +94,8 @@ Needs devkitA64 with the libnx tools, Python with `lz4`, and `main`, `subsdk0`, 
 python -I tools/build.py --exefs FOLDER
 python -I tests/run.py MODS_FOLDER GAME_ROMFS OUT MOD_REPOSITORY      (Windows, Microsoft C++: checks and pictures of the menu)
 ```
+
+To publish a new version: raise `ELSA_VERSION` in `source/elsa.hpp`, build, run the tests, then `python -I tools/make_release.py "What is new."` and push. From that moment every ELSA offers the files in `update/`, so test the build on a Switch first.
 
 ## How it works
 
