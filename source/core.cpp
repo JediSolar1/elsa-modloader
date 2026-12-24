@@ -44,7 +44,7 @@ bool LoadMod(const char* folder, Mod& m) {
         else if (StrEq(k, "author")) Copy(m.author, v, sizeof m.author); else if (StrEq(k, "version")) Copy(m.version, v, sizeof m.version);
         else if (StrEq(k, "about")) Copy(m.about, v, sizeof m.about); else if (StrEq(k, "item")) Copy(m.item, v, sizeof m.item);
         else if (StrEq(k, "category")) m.category = StrEq(v, "customization") ? Custom : StrEq(v, "map") ? Map : Game;
-        else if (StrEq(k, "type")) m.type = StrEq(v, "outfit") ? Outfit : StrEq(v, "patch") ? Patch : Files;
+        else if (StrEq(k, "type")) m.type = StrEq(v, "outfit") ? Outfit : StrEq(v, "patch") ? Patch : StrEq(v, "controls") ? Controls : Files;
         else if (StrEq(k, "outfit_id")) m.wanted = Num(v); else if (StrEq(k, "id_file")) Copy(m.idFile, v, sizeof m.idFile);
         else if (StrEq(k, "id_offset")) m.idOffset = Num(v); else if (StrEq(k, "borrow")) Copy(m.borrow, v, sizeof m.borrow);
     }
@@ -157,7 +157,7 @@ static void Worker(void*) {
         nn::os::SleepThread({100000000});
         for (int i = 0; i < g_modCount; i++) if (s_patchWanted[i]) { s_patchWanted[i] = false; SetPatch(g_mods[i]); }
         if (s_saveWanted) { nn::os::SleepThread({300000000}); s_saveWanted = false; SaveState(); }
-        StoreStep();
+        StoreStep(); PadStep();
     }
 }
 static void GiveNumbers() {
@@ -226,12 +226,13 @@ static void Start() {
         Mod& m = g_mods[i];
         if (m.type == Patch) { m.active = PatchInstalled(m, m.on); if (m.active != m.on) s_patchWanted[i] = true; Log(m.active ? "patch running: " : "patch not running: ", m.name); continue; }
         if (!m.active) { Log("off: ", m.name); continue; }
+        if (m.type == Controls) g_padOn = true;
         char path[300]; Line l(path, sizeof path); l << SD "mods/" << m.folder << "/romfs"; int before = s_fileCount;
         char* rel = l.p + 1; Scan(path, rel, m, 0);
         if (m.borrow[0]) Borrow(m);
         Log("on: ", m.name, s_fileCount - before);
     }
-    RemoveLostPatches(); SaveStateSoon(); g_ready = true;
+    PadStep(true); RemoveLostPatches(); SaveStateSoon(); g_ready = true;
     if (nn::os::CreateThread(&s_thread, Worker, nullptr, s_stack, sizeof s_stack, 20) == 0) nn::os::StartThread(&s_thread);
 }
 
@@ -381,6 +382,6 @@ extern "C" void ElsaModuleInit() {
     for (int i = 0; i < 10; i++) g_back[i] = (u64)g_main + kBack[i];
     At<void*>(0x360eb40) = (void*)My_MountRom; At<void*>(0x360e1b0) = (void*)My_OpenFile; At<void*>(0x360e178) = (void*)My_GetEntryType;
     At<void*>(0x360e198) = (void*)My_OpenDirectory; At<void*>(0x360e1a0) = (void*)My_ReadDirectory; At<void*>(0x360e1a8) = (void*)My_CloseDirectory;
-    At<void*>(0x360eb88) = (void*)GfxBootstrap; HookInput();
+    At<void*>(0x360eb88) = (void*)GfxBootstrap; HookInput(); HookPads();
     s_decide = At<ButtonFn>(0x359ff68); At<ButtonFn>(0x359ff68) = My_OnDecide; s_cursor = At<ButtonFn>(0x359ff40); At<ButtonFn>(0x359ff40) = My_OnCursor; s_update = At<decltype(s_update)>(0x35a01f0); At<decltype(s_update)>(0x35a01f0) = My_OnUpdate; s_opened = At<decltype(s_opened)>(0x35a0098); At<decltype(s_opened)>(0x35a0098) = My_OnOpen;
 }

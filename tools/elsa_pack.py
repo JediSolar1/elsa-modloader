@@ -97,12 +97,12 @@ def main(cfg, out):
     assert s['category'] in ('game', 'map', 'customization') and all(c in 'abcdefghijklmnopqrstuvwxyz0123456789.-' for c in s['id']) and len(s['id']) < 60, 'id or category'
     dst = Path(out) / s['id']
     if dst.exists(): assert (dst / 'mod.ini').is_file(), f'{dst} is something else'; shutil.rmtree(dst)
-    dst.mkdir(parents=True); kind = 'outfit' if s.get('outfit') else 'patch' if s.get('patch') else 'files'
+    dst.mkdir(parents=True); kind = 'outfit' if s.get('outfit') else 'patch' if s.get('patch') else 'controls' if s.get('controls') else 'files'
     ini = [('format', 1), ('id', s['id']), ('name', s['name']), ('author', s['author']), ('version', s['version']), ('category', s['category']), ('type', kind), ('about', s['about'].replace('\n', '|'))]
     if kind == 'outfit': outfit(s['outfit'], dst, s, ini)
     elif kind == 'patch':
         b = s['patch'].read_bytes(); assert b[:5] in (b'IPS32', b'PATCH'), 'not an IPS patch'; (dst / 'patch').mkdir(); (dst / f'patch/{BUILD}.ips').write_bytes(b)
-    else: shutil.copytree(s['files'], dst / 'romfs')
+    elif kind == 'files': shutil.copytree(s['files'], dst / 'romfs')
     if s.get('card'): (dst / 'card.qoi').write_bytes(qoi(fit(png.read(s['card']), 268, 306)))
     (dst / 'mod.ini').write_text(''.join(f'{k} = {v}\n' for k, v in ini), encoding='utf-8', newline='\n'); print('packed', dst); return dst
 

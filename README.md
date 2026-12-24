@@ -2,7 +2,7 @@
 
 A mod loader with an in-game menu for **Nintendo Switch Sports 1.5.0** on a Switch with Atmosphère.
 
-**Status:** first version. On a real Switch the menu, the title screen, the unlock mod and outfits with the same ID were seen working. Matches in an added outfit are not tested yet.
+**Status:** early version. Seen working on a real Switch: the menu, the title screen, the store with an update, turning mods on and off, the unlock mod, outfits with the same ID, and the volleyball tutorial in an added outfit. Full matches and the other sports are not tested yet.
 
 - **Two outfits with the same ID both work.** ELSA gives every added outfit its own free number while the game starts. Mod makers do not have to agree on IDs.
 - **A menu in the game** with four tabs: Game Altering, Map Additions, Customization and Store. Turn mods on and off with A, read about them with X.
@@ -14,7 +14,7 @@ Changes start after you close and restart the game. ELSA tells you when that is 
 
 ## Install
 
-1. Unpack [ELSA-Modloader-0.1.2.zip](download/ELSA-Modloader-0.1.2.zip) to the root of the SD card.
+1. Unpack [ELSA-Modloader-0.1.3.zip](download/ELSA-Modloader-0.1.3.zip) to the root of the SD card.
 2. Put mods into `sd:/elsa/mods/`, one folder per mod, or get them from the Store tab.
 3. Start the game and choose **ELSA - Modloader** on the title screen.
 
@@ -40,7 +40,7 @@ about = One or two sentences.
 ```
 
 - `id` never changes after the first release.
-- `category` is `customization`, `map` or `game`. `type` is `files`, `outfit` or `patch`.
+- `category` is `customization`, `map` or `game`. `type` is `files`, `outfit`, `patch` or `controls`.
 - `|` in `about` starts a new line.
 
 | Type | Contents |
@@ -48,6 +48,7 @@ about = One or two sentences.
 | `files` | `romfs/...`: files that replace or add to the game's files |
 | `patch` | `patch/2F6883E890A578CE341BF36530F0883B705C4834.ips` |
 | `outfit` | `romfs/...` of one added outfit. Do not write this by hand, use the packer |
+| `controls` | nothing else. It switches on the test controls that are built into ELSA, see below |
 
 `card.qoi` (268 x 306) is the picture in the menu. For outfits, use a screenshot of a Mii who wears it.
 
@@ -64,6 +65,20 @@ If two mods change the same file, the first one in the alphabet wins and the men
 ### Do not damage the player's Mii
 
 Outfits made with the packer only add files and cannot do this. A code patch or a change to ELSA itself can: the game saves Mii data **later**, through the pointer it was given. Never pass a local copy of a player's equipment to the game's save function, and test with a Mii, including after a restart. The full story is in [the modding guide](https://github.com/JediSolar1/sports-decomp/blob/main/modding/OUTFITS.md#saving-a-look-without-damaging-the-mii). `tests/test.cpp` checks it.
+
+## Play from a PC, for testing
+
+The mod **Test Controls** (in the Store tab, ELSA 0.1.3 or later) does two things, offline only:
+
+- **A Pro Controller counts as a pair of Joy-Con**, in the menus and before a match. It has no rumble in the game while the mod is on.
+- **A PC, or an AI on it, can hold up to four controllers**, with buttons, sticks and swings. No real controller has to be connected.
+
+```
+python -I tools/pad.py --ftp SWITCH_IP:5000 "connect 1; press A; wait 60; stick R down; press A"
+python -I tools/pad.py --ftp SWITCH_IP:5000 "swing up"
+```
+
+The PC only writes `sd:/elsa/control/in.txt`, so any program that can copy a file to the SD card works (`--put` and `--get`). ELSA plays the file frame by frame and answers in `out.txt`. All commands are at the top of [tools/pad.py](tools/pad.py), the file format in [source/pad.cpp](source/pad.cpp). `--ftp` has not been tried on a Switch yet, `--put` and `--get` have. The upward swing hit the ball in the volleyball tutorial; the other swings are not tested yet.
 
 ## Build
 

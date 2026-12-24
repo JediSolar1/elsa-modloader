@@ -1,10 +1,10 @@
 #pragma once
 #include "nn.hpp"
-#define ELSA_VERSION "0.1.2"
+#define ELSA_VERSION "0.1.3"
 #define SD "elsa:/elsa/"
 constexpr int kMaxMods = 64, kMaxFiles = 4096, kFirstAddedId = 148;
 enum Category : u8 { Game, Map, Custom, kCategories };
-enum Type : u8 { Files, Outfit, Patch };
+enum Type : u8 { Files, Outfit, Patch, Controls };
 struct Mod {
     char folder[64], id[64], name[48], author[32], version[16], about[320], item[40], idFile[128], borrow[192];
     char16_t name16[48];
@@ -35,6 +35,9 @@ bool RemoveTree(const char* path); int OutfitsActive();
 // menu.cpp + gfx.cpp
 void MenuOpen(int notice = 0); bool MenuVisible(); int MenuLight(); bool MenuFrame(u32* canvas); void MenuInput(u64 buttons, s32 lx, s32 ly); extern bool g_menuWanted;
 void* GfxBootstrap(const char* name); void HookInput();
+
+// pad.cpp
+extern bool g_padOn; void HookPads(); void PadStep(bool first = false); int PadStates(nn::hid::NpadState* out, int room, u32 id);
 
 // store.cpp
 struct StoreItem { char id[64], name[48], author[32], version[16], about[320], folder[64]; Category category; u8 state; };      // state: 0 not installed, 1 installed, 2 waiting, 3 loading, 4 newer version, 5 failed

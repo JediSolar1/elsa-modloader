@@ -86,7 +86,7 @@ void* GfxBootstrap(const char* name) { void* p = nvnBootstrapLoader(name); if (p
 // ---------------------------------------------------------------- controllers: while the menu is open the game sees no buttons
 using namespace nn::hid; static u32 s_release;
 template <class S> static int States(S* out, int room, const u32& id) {
-    int n = GetNpadStates(out, room, id); if (n <= 0) return n;
+    int n = PadStates(out, room, id); if (n < 0) n = GetNpadStates(out, room, id); if (n <= 0) return n;
     bool menu = MenuVisible(); u64 all = out[0].buttons; if (menu) MenuInput(out[0].buttons, out[0].lx, out[0].ly);
     u32 bit = 1u << (id & 31); if (menu || MenuVisible()) s_release = ~0u; else if (!(all & 0xffff)) s_release &= ~bit;      // the button that closed the menu must not reach the game
     if (menu || (s_release & bit)) for (int i = 0; i < n; i++) { out[i].buttons = 0; out[i].lx = out[i].ly = out[i].rx = out[i].ry = 0; }

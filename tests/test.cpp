@@ -49,8 +49,33 @@ static u32 s_canvas[kW * kH];
 static void Picture(const char* name) { MenuFrame(s_canvas); std::ofstream f(string(name) + ".rgba", std::ios::binary); f.write((char*)s_canvas, sizeof s_canvas); }
 static void Press(int bit) { for (int i = 0; i < 3 || (i < 30 && MenuLight() < 256); i++) { MenuInput(0, 0, 0); MenuFrame(s_canvas); } MenuInput(1ull << bit, 0, 0); MenuFrame(s_canvas); MenuInput(0, 0, 0); MenuFrame(s_canvas); MenuInput(0, 0, 0); }
 template <class T> static T Slot(u32 o) { return (T)At<void*>(o); }
+// ---- controllers: player 1 has a Pro Controller without a sensor, nobody else is there
+namespace nn::hid {
+static u32 s_allowed; NpadStyleSet GetNpadStyleSet(const u32& id) { return {id == 0 && s_allowed & 1 ? 1u : 0u}; } void SetSupportedNpadStyleSet(NpadStyleSet s) { s_allowed = s.bits; }
+int GetNpadStates(NpadFullKeyState* o, int n, const u32&) { for (int i = 0; i < n; i++) { memset(o + i, 0, sizeof *o); o[i].number = 100 - i; o[i].attr = 1; o[i].buttons = 0x241; o[i].lx = 20000; } return n; }
+int GetSixAxisSensorHandles(SixAxisSensorHandle* h, int room, const u32& id, NpadStyleSet s) { h[0].v = s.bits << 8 | id << 4 | 1; if (room > 1) h[1].v = h[0].v + 1; return s.bits == 4 ? 2 : 1; } void StartSixAxisSensor(const SixAxisSensorHandle&) {}
+int GetSixAxisSensorStates(SixAxisSensorState* o, int n, const SixAxisSensorHandle&) { memset(o, 0, n * sizeof *o); return n; } bool IsSixAxisSensorDeviceNewlyAssigned(const SixAxisSensorHandle&) { return true; } bool IsFirmwareUpdateAvailableForSixAxisSensor(const SixAxisSensorHandle&) { return true; }
+Result ShowControllerSupport(ControllerSupportResultInfo*, const ControllerSupportArg&) { return 77; } Result GetNpadControllerColor(NpadControllerColor*, const u32&) { return 5; } Result GetNpadControllerColor(NpadControllerColor*, NpadControllerColor*, const u32&) { return 5; }
+}
+static void WriteText(const string& s) { s_sleeps = 0; std::ofstream(SdDir + "/elsa/control/in.txt", std::ios::binary) << s; }
+static string ReadText() { std::ifstream f(SdDir + "/elsa/control/out.txt"); string s; std::getline(f, s); return s; }
+static void TestPads() {
+    using namespace nn::hid; auto style = (NpadStyleSet (*)(const u32&))At<void*>(0x360ec38); auto allow = (void (*)(NpadStyleSet))At<void*>(0x360ec30); auto handles = (int (*)(SixAxisSensorHandle*, int, const u32&, NpadStyleSet))At<void*>(0x360ec68);
+    auto sensor = (int (*)(SixAxisSensorState*, int, const SixAxisSensorHandle&))At<void*>(0x360d6a0); auto support = (Result (*)(ControllerSupportResultInfo*, const ControllerSupportArg&))At<void*>(0x360f508); static NpadState t[16]; static SixAxisSensorState m[16]; ControllerSupportResultInfo info; ControllerSupportArg arg{1, 1};
+    g_padOn = false; allow({4}); CHECK(s_allowed == 4 && style(0).bits == 0); g_padOn = true; PadStep(true); allow({4}); CHECK(s_allowed == 5); CHECK(style(0).bits == 4 && style(1).bits == 0 && style(0x20).bits == 0);
+    CHECK(PadStates(t, 16, 0) == 16 && t[0].attr == 0x15 && t[0].buttons == 0x241 && t[0].lx == 20000); CHECK(PadStates(t, 16, 1) == -1); SixAxisSensorHandle h[2]; CHECK(handles(h, 2, 0, {4}) == 2);
+    CHECK(sensor(m, 16, h[1]) == 16 && m[0].attr == 1 && m[0].acc[2] == -1 && m[0].gyro[0] != 0 && m[0].number - m[1].number == 1); CHECK(support(&info, arg) == 0 && info.players == 1); arg.least = arg.most = 2; CHECK(support(&info, arg) == 77);
+    allow({0x18}); CHECK(style(0).bits == 0x10); PadStates(t, 16, 0); CHECK(t[0].attr == 0x11 && t[0].rx == 20000 && !t[0].lx && t[0].buttons == (0x201 | 1 << 26)); allow({4});
+    // the PC takes players 1 and 2: button A for 3 frames, then a quarter turn to the left in half a second
+    WriteText("id 41\np 3\no 1\ns 3 1 1 0 0 0 32767\ns 30 1 0 0 0 0 0 500 0 0 0 0 500\ns 5 1 0 0 0 0 0\nend\n"); PadStep(); CHECK(ReadText() == "running 41"); int pressed = 0; s64 last = 0; bool rising = true;
+    for (int f = 0; f < 3; f++) { CHECK(style(0).bits == 4); PadStates(t, 16, 0); pressed += t[0].buttons & 1; CHECK(t[0].buttons & 1 << 21); } CHECK(pressed == 3 && style(1).bits == 4); handles(h, 2, 0, {4}); CHECK(support(&info, arg) == 0 && info.players == 2);
+    for (int f = 0; f < 45; f++) { style(0); PadStates(t, 16, 0); CHECK(!(t[0].buttons & 1)); sensor(m, 16, h[1]); rising &= !last || (m[0].number > last && m[0].number - last < 5); last = m[0].number; } CHECK(rising);
+    printf("after a quarter turn: x axis %.3f %.3f %.3f  y axis %.3f %.3f %.3f\n", m[0].dir[0][0], m[0].dir[0][1], m[0].dir[0][2], m[0].dir[1][0], m[0].dir[1][1], m[0].dir[1][2]); CHECK(m[0].dir[0][1] > .99f && m[0].dir[1][0] < -.99f && m[0].acc[2] < -.99f && fabsf(m[0].acc[0]) < .01f);
+    sensor(m, 16, h[0]); CHECK(m[0].dir[0][0] > .99f); PadStep(); CHECK(ReadText() == "done 41"); WriteText("id 42\nx\nend"); PadStep(); CHECK(ReadText() == "bad 42 line 2"); WriteText("id 43\np 0\n"); PadStep(); CHECK(ReadText() == "bad 42 line 2"); WriteText("id 43\np 0\nend"); PadStep(); style(0); PadStep(); CHECK(ReadText() == "done 43"); CHECK(style(1).bits == 0);
+    At<u32>(0x370e270) = 1; s_allowed = 1; CHECK(style(0).bits == 1 && PadStates(t, 16, 0) == -1); At<u32>(0x370e270) = 0; g_padOn = false;
+}
 int main(int c, char** v) {
-    SdDir = v[1]; RomDir = v[2]; string out = v[4]; s_repo = v[5]; std::ifstream f(v[3], std::ios::binary); static std::vector<char> ui((std::istreambuf_iterator<char>(f)), {}); g_uiFile = (const u8*)ui.data();
+    setvbuf(stdout, nullptr, _IONBF, 0); SdDir = v[1]; RomDir = v[2]; string out = v[4]; s_repo = v[5]; std::ifstream f(v[3], std::ios::binary); static std::vector<char> ui((std::istreambuf_iterator<char>(f)), {}); g_uiFile = (const u8*)ui.data();
     g_main = (u8*)calloc(1, 0x3800000); s_saved[1][0] = 149; s_saved[0][0] = 12; ElsaModuleInit();
     Slot<Result (*)(const char*, void*, size_t)>(0x360eb40)("content", nullptr, 0); CHECK(g_ready); RunWorker();
     using namespace nn::fs; int outfits = 0; std::map<int, int> seen;
@@ -68,5 +93,5 @@ int main(int c, char** v) {
     e[2] = 33; hk_SaveProfile(s_mgr, e, user); CHECK(s_saved[0][0] == 33 && u[2] == 33); RunWorker(); hk_LoadProfile(s_mgr, user); CHECK(u[2] == 33);
     // menu
     MenuOpen(); Picture((out + "/m1").c_str()); Press(14); Picture((out + "/m2").c_str()); Press(0); Picture((out + "/m3").c_str()); CHECK(RestartNeeded()); Press(2); Picture((out + "/m4").c_str()); Press(1); Press(6); Press(6); Picture((out + "/m5").c_str()); Press(0); RunWorker(); Press(7); Picture((out + "/m6").c_str()); Press(6); Press(0); RunWorker(); Press(6); RunWorker(); Picture((out + "/m7").c_str()); CHECK(g_storeCount >= 1); int before = g_modCount, fresh = -1; for (int i = 0; i < g_storeCount; i++) if (!g_store[i].state) fresh = i; if (fresh >= 0) { StoreGet(fresh); RunWorker(); CHECK(g_store[fresh].state == 1); CHECK(g_modCount == before + 1); CHECK(g_mods[before].on && !g_mods[before].active); } for (int i = 0; i < g_storeCount; i++) if (g_store[i].state == 4) { StoreGet(i); RunWorker(); CHECK(g_store[i].state == 1); } Picture((out + "/m10").c_str()); Press(1); Picture((out + "/m8").c_str()); CHECK(MenuVisible()); CHECK(MenuLight() == 256); Press(0); CHECK(MenuVisible() && MenuLight() < 256); for (int i = 0; i < 25; i++) MenuFrame(s_canvas); CHECK(!MenuVisible() && !MenuLight());
-    MenuOpen(1); Picture((out + "/m9").c_str()); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad;
+    TestPads(); MenuOpen(1); Picture((out + "/m9").c_str()); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad;
 }

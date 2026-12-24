@@ -36,4 +36,17 @@ static_assert(sizeof(NpadState) == 0x28);
 struct NpadFullKeyState : NpadState {}; struct NpadHandheldState : NpadState {}; struct NpadJoyDualState : NpadState {}; struct NpadJoyLeftState : NpadState {}; struct NpadJoyRightState : NpadState {};
 int GetNpadStates(NpadFullKeyState*, int, const u32&); int GetNpadStates(NpadHandheldState*, int, const u32&); int GetNpadStates(NpadJoyDualState*, int, const u32&);
 int GetNpadStates(NpadJoyLeftState*, int, const u32&); int GetNpadStates(NpadJoyRightState*, int, const u32&);
+struct NpadStyleTag; }
+namespace nn::util { template <int N, class T> struct BitFlagSet { u32 bits; }; }
+namespace nn::hid {
+using NpadStyleSet = nn::util::BitFlagSet<32, NpadStyleTag>;                           // 1 Pro Controller, 2 handheld, 4 pair, 8 left, 0x10 right Joy-Con
+NpadStyleSet GetNpadStyleSet(const u32&); void SetSupportedNpadStyleSet(NpadStyleSet);
+struct SixAxisSensorHandle { u32 v; };
+struct SixAxisSensorState { s64 deltaTime, number; f32 acc[3], gyro[3], angle[3], dir[3][3]; u32 attr, pad; };
+static_assert(sizeof(SixAxisSensorState) == 0x60);
+int GetSixAxisSensorHandles(SixAxisSensorHandle*, int, const u32&, NpadStyleSet); void StartSixAxisSensor(const SixAxisSensorHandle&); int GetSixAxisSensorStates(SixAxisSensorState*, int, const SixAxisSensorHandle&);
+bool IsSixAxisSensorDeviceNewlyAssigned(const SixAxisSensorHandle&); bool IsFirmwareUpdateAvailableForSixAxisSensor(const SixAxisSensorHandle&);
+struct ControllerSupportArg { s8 least, most; bool takeOver, leftJustify, dual, single; }; struct ControllerSupportResultInfo { s8 players; u8 r[3]; u32 selected; };
+Result ShowControllerSupport(ControllerSupportResultInfo*, const ControllerSupportArg&);
+struct NpadControllerColor { u8 main[4], sub[4]; }; Result GetNpadControllerColor(NpadControllerColor*, const u32&); Result GetNpadControllerColor(NpadControllerColor*, NpadControllerColor*, const u32&);
 }

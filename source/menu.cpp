@@ -72,7 +72,7 @@ bool MenuFrame(u32* canvas) { s_ticks++; if (g_storeChange != s_storeSeen) { s_s
 static void Leave() { if (StoreBusy()) s_leaving = true; else s_closing = true; }      // the network has to be free before the game goes on
 void MenuInput(u64 b, s32 lx, s32 ly) {                                  // called for every controller that is connected
     if (lx < -16000) b |= 1 << 12; if (lx > 16000) b |= 1 << 14; (void)ly;
-    b |= b >> 4 & 0xf000;                                               // stick directions count as arrows
+    b |= (b >> 4 | b >> 8) & 0xf000;                                    // both sticks count as arrows; a single right Joy-Con only has the right one
     if (b & (1 << 24 | 1 << 26)) b |= 1 << 6; if (b & (1 << 25 | 1 << 27)) b |= 1 << 7;
     static u64 now[8]; static u32 when; static int pad; if (s_ticks != when) { when = s_ticks; u64 all = 0; for (int i = 0; i < pad; i++) all |= now[i]; pad = 0;
         u64 fresh = all & ~s_held; if (all & 0x5000 && all == s_held) { if (s_ticks > s_repeatAt) { fresh = all & 0x5000; s_repeatAt = s_ticks + 8; } } else s_repeatAt = s_ticks + 24;
