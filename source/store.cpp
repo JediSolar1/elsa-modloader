@@ -56,7 +56,7 @@ static bool Download(StoreItem& s, const char* files) {
 }
 void StoreOpen() { if (!s_have && !s_want) { s_want = true; Note("Loading the mods..."); } }
 void StoreGet(int i) { if (i < g_storeCount && (g_store[i].state == 0 || g_store[i].state >= 4)) { g_store[i].state = 2; s_get[i] = true; g_storeChange = g_storeChange + 1; } }
-bool StoreBusy() { return s_busy; }
+bool StoreBusy() { if (s_busy || s_want) return true; for (bool g : s_get) if (g) return true; return false; }
 void StoreStep() {
     bool any = s_want; for (bool g : s_get) any |= g; if (!any) return;
     s_busy = true;

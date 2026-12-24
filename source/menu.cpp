@@ -1,10 +1,11 @@
 // The ELSA page: four tabs, cards like the outfit page, a details box, and the note that the game has to be restarted by hand.
 #include "ui.hpp"
-static volatile bool s_visible; static bool s_dirty; static int s_tab = 2, s_at[4], s_first[4], s_box; static u64 s_held, s_repeatAt; static u32 s_storeSeen; static bool s_leaving; static u32 s_ticks;
+static volatile bool s_visible; static bool s_dirty; static int s_tab = 2, s_at[4], s_first[4], s_box; static u64 s_held, s_repeatAt; static u32 s_storeSeen; static bool s_leaving, s_closing; static u32 s_ticks; static int s_light; static bool s_storeLater;
 enum Box { None, Friends, Details, RestartNote };
 static const char* const kTabs[] = {"Game Altering", "Map Additions", "Customization", "Store"};
 bool MenuVisible() { return s_visible; }
-void MenuOpen(int notice) { s_box = notice ? Friends : None; s_dirty = true; s_held = ~0ull; s_visible = true; if (s_tab == 3) StoreOpen(); }
+int MenuLight() { return s_light; }                                     // 0 black ... 256 normal, for the same fade as the game's own pages
+void MenuOpen(int notice) { s_box = notice ? Friends : None; s_dirty = true; s_held = ~0ull; s_light = 0; s_closing = s_leaving = false; s_visible = true; s_storeLater = s_tab == 3; }
 static int List(int* out) { int n = 0; if (s_tab == 3) { for (int i = 0; i < g_storeCount; i++) out[n++] = i; return n; } for (int i = 0; i < g_modCount; i++) if (g_mods[i].category == s_tab) out[n++] = i; return n; }
 
 static void Button(int& right, char k, const char* label) {              // from right to left
@@ -64,10 +65,11 @@ static void Draw() {
             if (m.type == Outfit) { Line q(t, sizeof t); q << "Made with outfit ID " << m.wanted; if (m.number) q << ", runs as ID " << m.number; q << "."; Print(R20, 276, y + 12, kGrey, t, 728); } }
     }
 }
-bool MenuFrame(u32* canvas) { s_ticks++; if (g_storeChange != s_storeSeen) { s_storeSeen = g_storeChange; s_dirty = true; } if (g_storePicture) { g_storePicture = false; DropPictures(); s_dirty = true; } if (s_leaving && !StoreBusy()) { s_leaving = false; s_visible = false; }
+bool MenuFrame(u32* canvas) { s_ticks++; if (g_storeChange != s_storeSeen) { s_storeSeen = g_storeChange; s_dirty = true; } if (g_storePicture) { g_storePicture = false; DropPictures(); s_dirty = true; } if (s_leaving && !StoreBusy()) { s_leaving = false; s_closing = true; }
+    if (!s_visible) return false; s_light += s_closing ? -13 : 13; if (s_light >= 256) { s_light = 256; if (s_storeLater) { s_storeLater = false; StoreOpen(); } } if (s_light <= 0) { s_light = 0; if (s_closing) s_visible = s_closing = false; }
     if (!s_dirty) return false; s_dirty = false; g_px = canvas; Draw(); return true; }
 
-static void Leave() { if (StoreBusy()) s_leaving = true; else s_visible = false; }      // the network has to be free before the game goes on
+static void Leave() { if (StoreBusy()) s_leaving = true; else s_closing = true; }      // the network has to be free before the game goes on
 void MenuInput(u64 b, s32 lx, s32 ly) {                                  // called for every controller that is connected
     if (lx < -16000) b |= 1 << 12; if (lx > 16000) b |= 1 << 14; (void)ly;
     b |= b >> 4 & 0xf000;                                               // stick directions count as arrows
@@ -75,7 +77,7 @@ void MenuInput(u64 b, s32 lx, s32 ly) {                                  // call
     static u64 now[8]; static u32 when; static int pad; if (s_ticks != when) { when = s_ticks; u64 all = 0; for (int i = 0; i < pad; i++) all |= now[i]; pad = 0;
         u64 fresh = all & ~s_held; if (all & 0x5000 && all == s_held) { if (s_ticks > s_repeatAt) { fresh = all & 0x5000; s_repeatAt = s_ticks + 8; } } else s_repeatAt = s_ticks + 24;
         s_held = all; if (fresh) {
-            s_dirty = true; if (s_leaving) return; int list[kMaxMods], n = List(list), &at = s_at[s_tab];
+            s_dirty = true; if (s_leaving || s_closing || s_light < 256) return; int list[kMaxMods], n = List(list), &at = s_at[s_tab];
             if (s_box) { if (fresh & 0xf) { bool leave = s_box == RestartNote; s_box = None; if (leave) Leave(); } }
             else if (fresh & 2 || fresh & 0x400) { static bool told; if (RestartNeeded() && !told) { told = true; s_box = RestartNote; } else Leave(); }
             else if (fresh & (1 << 6 | 1 << 7)) { s_tab = (s_tab + (fresh & 1 << 6 ? 3 : 1)) % 4; if (s_tab == 3) StoreOpen(); }

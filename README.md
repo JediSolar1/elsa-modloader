@@ -14,7 +14,7 @@ Changes start after you close and restart the game. ELSA tells you when that is 
 
 ## Install
 
-1. Unpack [ELSA-Modloader-0.1.1.zip](download/ELSA-Modloader-0.1.1.zip) to the root of the SD card.
+1. Unpack [ELSA-Modloader-0.1.2.zip](download/ELSA-Modloader-0.1.2.zip) to the root of the SD card.
 2. Put mods into `sd:/elsa/mods/`, one folder per mod, or get them from the Store tab.
 3. Start the game and choose **ELSA - Modloader** on the title screen.
 
@@ -60,6 +60,10 @@ python -I tools/elsa_pack.py my-mod.json OUT_FOLDER
 The settings are explained at the top of [tools/elsa_pack.py](tools/elsa_pack.py). It needs Python 3.11 or newer with `numpy`, `byml` and `zstandard`.
 
 If two mods change the same file, the first one in the alphabet wins and the menu says so on the other one.
+
+### Do not damage the player's Mii
+
+Outfits made with the packer only add files and cannot do this. A code patch or a change to ELSA itself can: the game saves Mii data **later**, through the pointer it was given. Never pass a local copy of a player's equipment to the game's save function, and test with a Mii, including after a restart. The full story is in [the modding guide](https://github.com/JediSolar1/sports-decomp/blob/main/modding/OUTFITS.md#saving-a-look-without-damaging-the-mii). `tests/test.cpp` checks it.
 
 ## Build
 

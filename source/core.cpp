@@ -336,27 +336,38 @@ bool FindOwnText(const void* file, const char* label, Text* out) { return OwnTex
 // ---------------------------------------------------------------- title menu: big button = offline, second button = ELSA
 using ButtonFn = void (*)(void* page, u8* event); static ButtonFn s_decide, s_cursor;
 static void WithName(ButtonFn f, void* page, u8* event, const char* name) { auto& n = *(const char**)(event + 0x18); const char* old = n; n = name; f(page, event); n = old; }
+// The game covers the screen with its own fader, ELSA opens behind it and fades in and out itself, then the game uncovers the title page.
+static int s_openWanted, s_openWait;
+static void OpenBehindFade(int what) { if (s_openWanted) return; s_openWanted = what; s_openWait = 0; u32 black = 1; if (void* f = At<void*>(0x36f20f0)) ((void (*)(void*, u32*, bool))(g_main + 0x1882810))(f, &black, true); }
+static bool Covered() { void* f = At<void*>(0x36f20f0); return !f || ((bool (*)(void*))(g_main + 0x18824ec))(f); }
+static void Uncover() { if (void* f = At<void*>(0x36f20f0)) ((void (*)(void*, bool))(g_main + 0x1882af0))(f, true); }
+// The page remembers "offline" as its second button. That is ELSA's place now, so while the page sets its cursor both names mean the big button.
+static bool s_oneName;
+static bool OneName(bool on) { bool was = s_oneName; const char** n = At<const char**>(0x370a410); if (!n || !g_ready) return was; static const char* second; if (!second) second = n[1]; n[1] = on ? n[0] : second; s_oneName = on; return was; }
 static void My_OnDecide(void* page, u8* event) {
     const char* n = *(const char**)(event + 0x18);
     if (g_ready && n) {
-        if (StrEq(n, "L_Offline")) { MenuOpen(); return; }
-        if (StrEq(n, "L_Online")) { WithName(s_decide, page, event, "L_Offline"); return; }
-        if (StrEq(n, "L_FriendMatch")) { bool any = false; for (int i = 0; i < g_modCount; i++) any |= g_mods[i].active; if (any) { MenuOpen(1); return; } }
+        if (StrEq(n, "L_Offline")) { OpenBehindFade(1); return; }
+        if (StrEq(n, "L_Online")) { bool was = OneName(false); WithName(s_decide, page, event, "L_Offline"); OneName(was); return; }
+        if (StrEq(n, "L_FriendMatch")) { bool any = false; for (int i = 0; i < g_modCount; i++) any |= g_mods[i].active; if (any) { OpenBehindFade(2); return; } }
     }
-    s_decide(page, event);
+    bool was = OneName(false); s_decide(page, event); OneName(was);
 }
-static void My_OnCursor(void* page, u8* event) {
+static void OnCursor(void* page, u8* event) {
     const char* n = *(const char**)(event + 0x18);
     if (g_ready && n && StrEq(n, "L_Online")) { WithName(s_cursor, page, event, "L_Offline"); return; }
     if (g_ready && n && StrEq(n, "L_Offline")) { WithName(s_cursor, page, event, "L_Online"); return; }
     s_cursor(page, event);
 }
+static void My_OnCursor(void* page, u8* event) { bool was = OneName(false); OnCursor(page, event); OneName(was); }
 // A pressed button stays pressed and blocks the others until the game leaves the page. ELSA keeps the page, so it uses the game's own reset.
 static void (*s_update)(void* page); static bool s_pressed;
 static void My_OnUpdate(void* page) {
-    if (MenuVisible()) s_pressed = true; else if (s_pressed) { s_pressed = false; ((void (*)(void*, bool))(g_main + 0x1b38884))(page, true); }
-    s_update(page);
+    if (s_openWanted && (Covered() || ++s_openWait > 90)) { MenuOpen(s_openWanted - 1); s_openWanted = 0; }
+    if (MenuVisible()) s_pressed = true; else if (s_pressed) { s_pressed = false; Uncover(); ((void (*)(void*, bool))(g_main + 0x1b38884))(page, true); }
+    bool was = OneName(true); s_update(page); OneName(was);
 }
+static void (*s_opened)(void* page); static void My_OnOpen(void* page) { bool was = OneName(true); s_opened(page); OneName(was); }
 
 // ---------------------------------------------------------------- called by the loader before the game starts
 #ifndef MAIN_DISTANCE
@@ -371,5 +382,5 @@ extern "C" void ElsaModuleInit() {
     At<void*>(0x360eb40) = (void*)My_MountRom; At<void*>(0x360e1b0) = (void*)My_OpenFile; At<void*>(0x360e178) = (void*)My_GetEntryType;
     At<void*>(0x360e198) = (void*)My_OpenDirectory; At<void*>(0x360e1a0) = (void*)My_ReadDirectory; At<void*>(0x360e1a8) = (void*)My_CloseDirectory;
     At<void*>(0x360eb88) = (void*)GfxBootstrap; HookInput();
-    s_decide = At<ButtonFn>(0x359ff68); At<ButtonFn>(0x359ff68) = My_OnDecide; s_cursor = At<ButtonFn>(0x359ff40); At<ButtonFn>(0x359ff40) = My_OnCursor; s_update = At<decltype(s_update)>(0x35a01f0); At<decltype(s_update)>(0x35a01f0) = My_OnUpdate;
+    s_decide = At<ButtonFn>(0x359ff68); At<ButtonFn>(0x359ff68) = My_OnDecide; s_cursor = At<ButtonFn>(0x359ff40); At<ButtonFn>(0x359ff40) = My_OnCursor; s_update = At<decltype(s_update)>(0x35a01f0); At<decltype(s_update)>(0x35a01f0) = My_OnUpdate; s_opened = At<decltype(s_opened)>(0x35a0098); At<decltype(s_opened)>(0x35a0098) = My_OnOpen;
 }

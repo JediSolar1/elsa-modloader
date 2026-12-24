@@ -12,7 +12,7 @@ class Context { u64 b[8]; public: enum SslVersion { Auto = 1 }; Context(); ~Cont
 class Connection { u64 b[16]; public: Connection(); ~Connection(); Result Create(Context*); Result Destroy(); Result SetSocketDescriptor(int); Result SetHostName(const char*, u32); Result DoHandshake(); int Read(char*, u32); int Write(const char*, u32); };
 }
 #define HOST "raw.githubusercontent.com"
-alignas(0x1000) static u8 s_pool[0x600000]; alignas(16) static u8 s_ctx[sizeof(nn::ssl::Context)], s_con[sizeof(nn::ssl::Connection)];
+alignas(0x1000) u8 g_netPool[0x600000]; alignas(16) static u8 s_ctx[sizeof(nn::ssl::Context)], s_con[sizeof(nn::ssl::Connection)];
 static bool s_up, s_linked; static char s_in[0x4000]; static int s_have, s_from;
 inline void* operator new(size_t, void* p) noexcept { return p; }
 static nn::ssl::Context& Ctx() { return *(nn::ssl::Context*)s_ctx; } static nn::ssl::Connection& Con() { return *(nn::ssl::Connection*)s_con; }
@@ -22,7 +22,7 @@ bool NetOpen() {
     if (nn::socket::IsInitialized()) { Log("the game is using the network already"); return false; }
     Result r = nn::nifm::Initialize(); if (r) { Log("nifm", "", r); return false; }
     nn::nifm::SubmitNetworkRequestAndWait(); if (!nn::nifm::IsNetworkAvailable()) { nn::nifm::CancelNetworkRequest(); Log("no internet connection"); return false; }
-    if ((r = nn::socket::Initialize(s_pool, sizeof s_pool, 0x20000, 4))) { Log("socket", "", r); nn::nifm::CancelNetworkRequest(); return false; }
+    if ((r = nn::socket::Initialize(g_netPool, sizeof g_netPool, 0x20000, 4))) { Log("socket", "", r); nn::nifm::CancelNetworkRequest(); return false; }
     r = nn::ssl::Initialize(); new (s_ctx) nn::ssl::Context; if (!r) r = Ctx().Create(nn::ssl::Context::Auto);
     if (r) { Log("ssl", "", r); nn::socket::Finalize(); nn::nifm::CancelNetworkRequest(); return false; }
     s_up = true; return true;

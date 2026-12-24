@@ -1,6 +1,6 @@
 #pragma once
 #include "nn.hpp"
-#define ELSA_VERSION "0.1.1"
+#define ELSA_VERSION "0.1.2"
 #define SD "elsa:/elsa/"
 constexpr int kMaxMods = 64, kMaxFiles = 4096, kFirstAddedId = 148;
 enum Category : u8 { Game, Map, Custom, kCategories };
@@ -33,7 +33,7 @@ void Toggle(Mod&); bool RestartNeeded(); void SaveStateSoon(); extern bool g_rea
 bool RemoveTree(const char* path); int OutfitsActive();
 
 // menu.cpp + gfx.cpp
-void MenuOpen(int notice = 0); bool MenuVisible(); bool MenuFrame(u32* canvas); void MenuInput(u64 buttons, s32 lx, s32 ly); extern bool g_menuWanted;
+void MenuOpen(int notice = 0); bool MenuVisible(); int MenuLight(); bool MenuFrame(u32* canvas); void MenuInput(u64 buttons, s32 lx, s32 ly); extern bool g_menuWanted;
 void* GfxBootstrap(const char* name); void HookInput();
 
 // store.cpp
@@ -41,4 +41,4 @@ struct StoreItem { char id[64], name[48], author[32], version[16], about[320], f
 extern StoreItem g_store[32]; extern volatile int g_storeCount; extern volatile u32 g_storeChange; extern char g_storeNote[120];
 void StoreOpen(); void StoreStep(); void StoreGet(int i); bool StoreBusy(); extern volatile bool g_storePicture, g_updateReady; bool AddMod(const char* folder);
 // net.cpp
-bool NetOpen(); void NetClose(); long NetGet(const char* path, bool (*sink)(const void*, long), long most);
+extern u8 g_netPool[0x600000]; bool NetOpen(); void NetClose(); long NetGet(const char* path, bool (*sink)(const void*, long), long most);

@@ -1,5 +1,6 @@
 // Shows the menu picture: just before the game hands a finished frame to the screen, the picture is copied over it. No shaders needed.
 #include "ui.hpp"
+#include <arm_neon.h>
 static void* (*s_get)(void*, const char*); static void* s_device; static void* s_tex[8]; static int s_texCount, s_failed;
 alignas(0x1000) static u8 s_frame[1920 * 1080 * 4], s_cmdMem[4][0x1000]; static u32 s_canvas[kW * kH];
 struct Obj { alignas(16) u8 b[0x200]; }; static Obj s_pool, s_cmdPool, s_builder, s_cmd[4]; alignas(16) static u8 s_control[4][0x1000];
@@ -35,13 +36,35 @@ static void Stretch(int w, int h) {                                     // 1280 
         }
     }
 }
+// While the page fades, a new picture is needed every frame. The game leaves no memory for a second one, so the slow half (making the rows wider)
+// is done once, into the memory of the network, which is never open during a fade. The rest is quick.
+static_assert(sizeof g_netPool >= 1920 * kH * 4);
+static void Widen(int w) {
+    u32* o = (u32*)g_netPool; for (int y = 0; y < kH; y++) { const u32* a = s_canvas + y * kW; for (int x = 0; x < w; x++) {
+        u32 p = (u32)(((2 * x + 1) * (u64)kW * 256) / (2 * w)); p = p < 128 ? 0 : p - 128; u32 i = p >> 8, f = p & 255; if (i >= kW - 1) i = kW - 2, f = 256;
+        u32 rb = (((a[i] & 0xff00ff) * (256 - f) + (a[i + 1] & 0xff00ff) * f) >> 8) & 0xff00ff, g = ((a[i] >> 8 & 255) * (256 - f) + (a[i + 1] >> 8 & 255) * f) >> 8; *o++ = rb | g << 8 | 0xff000000; } }
+}
+static void Fade(int w, int h, int light) {
+    const u8* rows = w == kW ? (u8*)s_canvas : g_netPool; uint8x8_t l = vdup_n_u8(light / 2); uint8x16_t solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
+    for (int y = 0; y < h; y++) {
+        u32 p = (u32)(((2 * y + 1) * (u64)kH * 256) / (2 * h)); p = p < 128 ? 0 : p - 128; u32 iy = p >> 8, fy = p & 255; if (iy >= kH - 1) iy = kH - 2, fy = 256;
+        const u8 *a = rows + iy * w * 4, *b = a + w * 4; u8* o = s_frame + y * w * 4; uint8x8_t f1 = vdup_n_u8(fy / 2), f0 = vdup_n_u8(128 - fy / 2);
+        for (int x = 0; x < w * 4; x += 16) {
+            uint8x16_t s = vld1q_u8(a + x), t = vld1q_u8(b + x);
+            uint8x8_t lo = vshrn_n_u16(vmlal_u8(vmull_u8(vget_low_u8(s), f0), vget_low_u8(t), f1), 7), hi = vshrn_n_u16(vmlal_u8(vmull_u8(vget_high_u8(s), f0), vget_high_u8(t), f1), 7);
+            vst1q_u8(o + x, vorrq_u8(solid, vcombine_u8(vshrn_n_u16(vmull_u8(lo, l), 7), vshrn_n_u16(vmull_u8(hi, l), 7))));
+        }
+    }
+}
 static void My_Present(void* queue, void* window, int index) {
     if (MenuVisible() && index >= 0 && index < s_texCount && s_tex[index] && Make()) {
         void* t = s_tex[index]; int w = p_TexWidth(t), h = p_TexHeight(t); static int lw, lh;
         Rect v = {0, 0, 0, 0}; p_WindowCrop(window, &v);                // handheld: the game keeps a 1920 x 1080 picture and shows 1280 x 720 of it
         if (v.w > 0 && v.h > 0 && v.x >= 0 && v.y >= 0 && v.x + v.w <= w && v.y + v.h <= h) { w = v.w; h = v.h; } else v.x = v.y = 0;
         if (w <= 1920 && h <= 1080) {
-            if (MenuFrame(s_canvas) || w != lw || h != lh) { Stretch(w, h); p_PoolFlush(&s_pool, 0, (size_t)w * h * 4); lw = w; lh = h; }
+            static bool fading; bool fresh = MenuFrame(s_canvas) || w != lw || h != lh; int light = MenuLight(); lw = w; lh = h;
+            if (light < 256 && !(w & 3)) { if ((fresh || !fading) && w != kW) Widen(w); Fade(w, h, light); fading = fresh = true; } else if (fresh || fading) { Stretch(w, h); fading = false; fresh = true; }
+            if (fresh) p_PoolFlush(&s_pool, 0, (size_t)w * h * 4);
             int k = s_turn = (s_turn + 1) % 4; void* c = &s_cmd[k]; Region r = {v.x, v.y, 0, w, h, 1};
             p_CmdMemory(c, &s_cmdPool, k * 0x1000, 0x1000); p_CmdControl(c, s_control[k], 0x1000); p_CmdBegin(c);
             p_CmdBarrier(c, 1 | 0x10); p_CmdRow(c, w * 4); p_CmdCopy(c, s_address, t, nullptr, &r, 0); p_CmdBarrier(c, 1 | 0x10);
