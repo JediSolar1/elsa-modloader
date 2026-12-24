@@ -7,14 +7,14 @@ A mod loader with an in-game menu for **Nintendo Switch Sports 1.5.0** on a Swit
 - **Two outfits with the same ID both work.** ELSA gives every added outfit its own free number while the game starts. Mod makers do not have to agree on IDs.
 - **A menu in the game** with four tabs: Game Altering, Map Additions, Customization and Store. Turn mods on and off with A, read about them with X.
 - **A store** that shows the mods of [switch-sports-mods](https://github.com/JediSolar1/switch-sports-mods) and downloads them.
-- **Saves stay clean.** The save always holds an outfit of the game. What a player really wears is kept in `sd:/elsa/state.ini`, so removing a mod cannot break a save.
+- **Saves stay clean.** The save always holds an outfit of the game. What a player really wears is kept in `sd:/elsa/state.ini`, so removing a mod cannot break a save. Version 0.1.0 had a bug here: it stored damaged Mii data when a Mii wore an added outfit, so the game showed its default character instead. Use 0.1.1 or later, and choose the Mii once more under Customize > Body if that happened to you.
 - On the title screen, Play Locally is the big button and ELSA - Modloader is the second one.
 
 Changes start after you close and restart the game. ELSA tells you when that is needed, it never restarts the game itself.
 
 ## Install
 
-1. Unpack [ELSA-Modloader-0.1.0.zip](download/ELSA-Modloader-0.1.0.zip) to the root of the SD card.
+1. Unpack [ELSA-Modloader-0.1.1.zip](download/ELSA-Modloader-0.1.1.zip) to the root of the SD card.
 2. Put mods into `sd:/elsa/mods/`, one folder per mod, or get them from the Store tab.
 3. Start the game and choose **ELSA - Modloader** on the title screen.
 

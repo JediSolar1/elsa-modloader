@@ -291,6 +291,10 @@ u32 hk_SizeFind(void* table, const char* const* path) {
 }
 struct Equip { u8 body, head, clothes, rest[0x71]; }; static_assert(sizeof(Equip) == 0x74);
 static Equip* Profile(u8* mgr, const s32* who, bool& guest, u32& id) { guest = *(const u8*)who; id = who[1]; if (id >= (guest ? 30u : 8u)) return nullptr; return (Equip*)(mgr + (guest ? 0x938 : 0x78) + id * 0x118 + 0x80); }
+// The game only queues the write of the Mii data and reads it through the pointer later. So the copy must stay in memory, never on the stack.
+static void SaveClean(u8* mgr, const Equip* e, u8 clothes, bool guest, u32 id, const s32* who) {
+    static Equip s_clean[2][30]; Equip& c = s_clean[guest][id]; c = *e; c.clothes = clothes; orig_SaveProfile(mgr, (const u8*)&c, who);
+}
 void hk_SaveProfile(u8* mgr, const Equip* e, const s32* who) {
     bool guest; u32 id; Equip* p = Profile(mgr, who, guest, id); if (!p || !g_ready) { orig_SaveProfile(mgr, (const u8*)e, who); return; }
     Wear& w = s_wear[guest][id]; Mod* worn = nullptr;
@@ -298,7 +302,7 @@ void hk_SaveProfile(u8* mgr, const Equip* e, const s32* who) {
     if (e->clothes < kFirstAddedId) { if (w.stock != e->clothes || w.mod[0]) { w.stock = e->clothes; w.mod[0] = 0; SaveStateSoon(); } orig_SaveProfile(mgr, (const u8*)e, who); return; }
     if (!w.stock) w.stock = p->clothes && p->clothes < kFirstAddedId ? p->clothes : 1;
     if (worn && !StrEq(w.mod, worn->id)) { Copy(w.mod, worn->id, 64); SaveStateSoon(); }
-    Equip clean = *e; clean.clothes = w.stock; orig_SaveProfile(mgr, (const u8*)&clean, who);        // the save holds a stock outfit
+    SaveClean(mgr, e, w.stock, guest, id, who);                                                      // the save holds a stock outfit
     if (worn) p->clothes = worn->number;                                                              // the game goes on with the added one
 }
 void hk_LoadProfile(u8* mgr, const s32* who) {
@@ -306,7 +310,7 @@ void hk_LoadProfile(u8* mgr, const s32* who) {
     Wear& w = s_wear[guest][id];
     if (p->clothes >= kFirstAddedId) {                                  // an older mod left its number in the save: put a stock outfit there
         for (int i = 0; i < g_modCount; i++) if (g_mods[i].active && g_mods[i].type == Outfit && g_mods[i].wanted == p->clothes && !w.mod[0]) Copy(w.mod, g_mods[i].id, 64);
-        if (!w.stock) w.stock = 1; Log(guest ? "removed an old outfit number from guest" : "removed an old outfit number from user", "", id); Equip clean = *p; clean.clothes = w.stock; orig_SaveProfile(mgr, (const u8*)&clean, who); SaveStateSoon();
+        if (!w.stock) w.stock = 1; Log(guest ? "removed an old outfit number from guest" : "removed an old outfit number from user", "", id); SaveClean(mgr, p, w.stock, guest, id, who); SaveStateSoon();
     }
     if (w.mod[0]) for (int i = 0; i < g_modCount; i++) if (g_mods[i].active && g_mods[i].number && StrEq(g_mods[i].id, w.mod)) p->clothes = g_mods[i].number;
 }

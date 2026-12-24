@@ -33,12 +33,15 @@ long NetGet(const char* p, bool (*sink)(const void*, long), long most) { CHECK(s
 static void RunWorker() { s_sleeps = 0; try { s_worker(nullptr); } catch (Stop&) {} }
 void* GfxBootstrap(const char*) { return nullptr; } void HookInput() {}
 // the game's side
-static u8 s_mgr[0x3000]; static u8 s_saved[2][30]; struct Text2 { const char16_t* text; s32 length, index; u32 file, pad; };
+static u8 s_mgr[0x3000]; static u8 s_saved[2][30]; static const u8* s_queued; struct Text2 { const char16_t* text; s32 length, index; u32 file, pad; };
 extern "C" {
 void ElsaModuleInit(); u32 hk_GetEquipState(u32, u8, s32); void AppendAdded(void*); u32 hk_SizeFind(void*, const char* const*); void hk_LoadProfile(u8*, const s32*); void hk_SaveProfile(u8*, const void*, const s32*); bool FindOwnText(const void*, const char*, Text2*);
 u32 orig_GetEquipState(u32, u8, s32) { return 1; } void orig_SetEquipState(u32, u8, s32, u32) {} void orig_MoveToFront(void*, const u8*, s32, u32) {} u32 orig_SizeFind(void*, const char* const*) { return 777; }
 static u8* Prof(const s32* w) { return s_mgr + (*(const u8*)w ? 0x938 : 0x78) + w[1] * 0x118 + 0x80; }
-void orig_LoadProfile(u8*, const s32* w) { Prof(w)[2] = s_saved[*(const u8*)w][w[1]]; } void orig_SaveProfile(u8*, const u8* e, const s32* w) { memmove(Prof(w), e, 0x74); s_saved[*(const u8*)w][w[1]] = e[2]; }
+void orig_LoadProfile(u8*, const s32* w) { Prof(w)[2] = s_saved[*(const u8*)w][w[1]]; } void orig_SaveProfile(u8*, const u8* e, const s32* w) { memmove(Prof(w), e, 0x74); s_saved[*(const u8*)w][w[1]] = e[2]; s_queued = e + 0x18; }
+// Like the game: the Mii data is only read when the queue runs, after the caller has returned.
+__declspec(noinline) static void UseStack() { volatile u8 x[0x2000]; for (int i = 0; i < 0x2000; i++) x[i] = 0xEE; }
+static bool MiiSaved(u8 v) { UseStack(); for (int i = 0; i < 0x5c; i++) if (s_queued[i] != v) return false; return true; }
 void CallFindText(Text2* o, const void*, const char* l) { static std::map<string, std::u16string> k; auto& s = k[l]; if (s.empty()) for (const char* c = l; *c; c++) s += (char16_t)*c; o->text = s.c_str(); o->length = (s32)s.size(); }
 }
 static string Str(const Text2& t) { string s; for (int i = 0; i < t.length; i++) s += (char)t.text[i]; return s; }
@@ -60,8 +63,8 @@ int main(int c, char** v) {
     CHECK(hk_GetEquipState(2, 250, 0) == 0); CHECK(hk_GetEquipState(2, 5, 0) == 1); Text2 t{}; CHECK(FindOwnText(nullptr, "L_Online-T_Title", &t) && Str(t) == "L_Offline-T_Title"); CHECK(FindOwnText(nullptr, "L_Offline-T_Title", &t) && Str(t) == "ELSA - Modloader"); CHECK(!FindOwnText(nullptr, "L_FriendMatch-T_Title", &t));
     struct { u32 count, pad; u8* data; } list = {256, 0, (u8*)calloc(1, 256)}; for (int i = 0; i < 147; i++) list.data[i] = i + 1; AppendAdded(&list); AppendAdded(&list); int n = 0; while (list.data[n]) n++; CHECK(n == 147 + outfits);
     // save protection: guest 0 had number 149 in the save
-    s32 guest[2] = {1, 0}, user[2] = {0, 0}; hk_LoadProfile(s_mgr, guest); u8* g = s_mgr + 0x938 + 0x80; printf("guest wears %d, save has %d\n", g[2], s_saved[1][0]); CHECK(s_saved[1][0] < 148 && s_saved[1][0]); CHECK(g[2] >= 148);
-    hk_LoadProfile(s_mgr, user); u8* u = s_mgr + 0x78 + 0x80; CHECK(u[2] == 12); u8 e[0x74]; memcpy(e, u, 0x74); for (auto& [id, k] : seen) { e[2] = (u8)id; hk_SaveProfile(s_mgr, e, user); CHECK(s_saved[0][0] == 12); CHECK(u[2] == id); u[2] = 0; hk_LoadProfile(s_mgr, user); CHECK(u[2] == id); }
+    s32 guest[2] = {1, 0}, user[2] = {0, 0}; memset(s_mgr + 0x938 + 0x98, 0x5A, 0x5c); hk_LoadProfile(s_mgr, guest); CHECK(MiiSaved(0x5A)); u8* g = s_mgr + 0x938 + 0x80; printf("guest wears %d, save has %d\n", g[2], s_saved[1][0]); CHECK(s_saved[1][0] < 148 && s_saved[1][0]); CHECK(g[2] >= 148);
+    hk_LoadProfile(s_mgr, user); u8* u = s_mgr + 0x78 + 0x80; CHECK(u[2] == 12); u8 e[0x74]; memcpy(e, u, 0x74); for (auto& [id, k] : seen) { e[2] = (u8)id; memset(e + 0x18, id, 0x5c); hk_SaveProfile(s_mgr, e, user); CHECK(MiiSaved((u8)id)); CHECK(s_saved[0][0] == 12); CHECK(u[2] == id); u[2] = 0; hk_LoadProfile(s_mgr, user); CHECK(u[2] == id); }
     e[2] = 33; hk_SaveProfile(s_mgr, e, user); CHECK(s_saved[0][0] == 33 && u[2] == 33); RunWorker(); hk_LoadProfile(s_mgr, user); CHECK(u[2] == 33);
     // menu
     MenuOpen(); Picture((out + "/m1").c_str()); Press(14); Picture((out + "/m2").c_str()); Press(0); Picture((out + "/m3").c_str()); CHECK(RestartNeeded()); Press(2); Picture((out + "/m4").c_str()); Press(1); Press(6); Press(6); Picture((out + "/m5").c_str()); Press(0); RunWorker(); Press(7); Picture((out + "/m6").c_str()); Press(6); Press(0); RunWorker(); Press(6); RunWorker(); Picture((out + "/m7").c_str()); CHECK(g_storeCount >= 1); int before = g_modCount, fresh = -1; for (int i = 0; i < g_storeCount; i++) if (!g_store[i].state) fresh = i; if (fresh >= 0) { StoreGet(fresh); RunWorker(); CHECK(g_store[fresh].state == 1); CHECK(g_modCount == before + 1); CHECK(g_mods[before].on && !g_mods[before].active); } for (int i = 0; i < g_storeCount; i++) if (g_store[i].state == 4) { StoreGet(i); RunWorker(); CHECK(g_store[i].state == 1); } Picture((out + "/m10").c_str()); Press(1); Picture((out + "/m8").c_str()); CHECK(MenuVisible()); Press(0); CHECK(!MenuVisible());

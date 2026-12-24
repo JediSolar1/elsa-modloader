@@ -1,6 +1,6 @@
 #pragma once
 #include "nn.hpp"
-#define ELSA_VERSION "0.1.0"
+#define ELSA_VERSION "0.1.1"
 #define SD "elsa:/elsa/"
 constexpr int kMaxMods = 64, kMaxFiles = 4096, kFirstAddedId = 148;
 enum Category : u8 { Game, Map, Custom, kCategories };
