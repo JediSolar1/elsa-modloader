@@ -8,7 +8,8 @@
 namespace fsys = std::filesystem; using std::string; static string SdDir, RomDir; const u8* g_uiFile;
 static string Real(const char* p) { string s = p; if (s.starts_with("elsa:/")) return SdDir + s.substr(5); if (s.starts_with("content:/Model/Ply_Clothes19.product")) return SdDir + "/shader-stand-in"; if (s.starts_with("content:/")) return RomDir + "/" + s.substr(9); return s; }
 #define CHECK(x) do { if (!(x)) { printf("WRONG line %d: %s\n", __LINE__, #x); s_bad++; } } while (0)
-static int s_bad;
+static int s_bad; struct Stop {}; static int s_ops, s_cutAt; static bool s_cutPower, s_cutHit;
+static bool Cut() { if (++s_ops != s_cutAt) return false; s_cutHit = true; if (s_cutPower) throw Stop(); return true; }      // this change on the SD card fails, or the power goes off before it
 namespace nn::fs {
 struct Dir { std::vector<fsys::directory_entry> e; size_t at = 0; };
 Result MountSdCardForDebug(const char*) { return 0; } Result MountRom(const char*, void*, size_t) { return 0; }
@@ -16,20 +17,20 @@ Result OpenFile(FileHandle* h, const char* p, int m) { auto r = Real(p); if (!fs
 void CloseFile(FileHandle h) { fclose((FILE*)h.h); } Result GetFileSize(long* n, FileHandle h) { fseek((FILE*)h.h, 0, 2); *n = ftell((FILE*)h.h); return 0; }
 Result ReadFile(FileHandle h, long o, void* b, size_t n) { fseek((FILE*)h.h, o, 0); return fread(b, 1, n, (FILE*)h.h) != n; }
 Result WriteFile(FileHandle h, long o, const void* b, size_t n, const WriteOption&) { fseek((FILE*)h.h, o, 0); return fwrite(b, 1, n, (FILE*)h.h) != n; }
-Result CreateFile(const char* p, long n) { auto r = Real(p); if (fsys::exists(r)) return 1; FILE* f = fopen(r.c_str(), "wb"); if (!f) return 1; fclose(f); fsys::resize_file(r, n); return 0; }
-Result DeleteFile(const char* p) { std::error_code e; return !fsys::is_regular_file(Real(p)) || !fsys::remove(Real(p), e); } Result DeleteDirectory(const char* p) { std::error_code e; return !fsys::remove(Real(p), e); }
-Result CreateDirectory(const char* p) { std::error_code e; return !fsys::create_directory(Real(p), e); } Result RenameFile(const char* a, const char* b) { std::error_code e; if (fsys::exists(Real(b))) return 1; fsys::rename(Real(a), Real(b), e); return !!e; }
+Result CreateFile(const char* p, long n) { if (Cut()) return 1; auto r = Real(p); if (fsys::exists(r)) return 1; FILE* f = fopen(r.c_str(), "wb"); if (!f) return 1; fclose(f); fsys::resize_file(r, n); return 0; }
+Result DeleteFile(const char* p) { if (Cut()) return 1; std::error_code e; return !fsys::is_regular_file(Real(p)) || !fsys::remove(Real(p), e); } Result DeleteDirectory(const char* p) { if (Cut()) return 1; std::error_code e; return !fsys::remove(Real(p), e); }
+Result CreateDirectory(const char* p) { std::error_code e; return !fsys::create_directory(Real(p), e); } Result RenameFile(const char* a, const char* b) { if (Cut()) return 1; std::error_code e; if (fsys::exists(Real(b))) return 1; fsys::rename(Real(a), Real(b), e); return !!e; }
 Result RenameDirectory(const char* a, const char* b) { return RenameFile(a, b); }
 Result OpenDirectory(DirectoryHandle* d, const char* p, int m) { auto r = Real(p); if (!fsys::is_directory(r)) return 1; auto* x = new Dir; for (auto& e : fsys::directory_iterator(r)) if (e.is_directory() ? m & 1 : m & 2) x->e.push_back(e); d->h = x; return 0; }
 Result ReadDirectory(long* n, DirectoryEntry* o, DirectoryHandle d, long room) { auto* x = (Dir*)d.h; *n = 0; while (*n < room && x->at < x->e.size()) { auto& e = x->e[x->at++]; auto& t = o[(*n)++]; memset(&t, 0, sizeof t); strcpy(t.name, e.path().filename().string().c_str()); t.type = e.is_directory() ? 0 : 1; } return 0; }
 void CloseDirectory(DirectoryHandle d) { delete (Dir*)d.h; }
 Result GetEntryType(DirectoryEntryType* t, const char* p) { auto r = Real(p); if (!fsys::exists(r)) return 1; *t = fsys::is_directory(r) ? DirectoryEntryType_Directory : DirectoryEntryType_File; return 0; }
 }
-static void (*s_worker)(void*); struct Stop {}; static int s_sleeps;
+static void (*s_worker)(void*); static int s_sleeps;
 namespace nn::os { Result CreateThread(ThreadType*, void (*f)(void*), void*, void*, size_t, int) { s_worker = f; return 0; } void StartThread(ThreadType*) {} void SleepThread(nn::TimeSpan) { if (++s_sleeps > 8) throw Stop(); } }
-static string s_repo; static int s_net;
+static string s_repo, s_own; static int s_net;
 bool NetOpen() { CHECK(!s_net); s_net = 1; return true; } void NetClose() { s_net = 0; }
-long NetGet(const char* p, bool (*sink)(const void*, long), long most) { CHECK(s_net); std::ifstream f(s_repo + "/" + p, std::ios::binary); if (!f) return -1; std::vector<char> b((std::istreambuf_iterator<char>(f)), {}); if ((long)b.size() > most) return -1; for (size_t i = 0; i < b.size(); i += 1000) if (!sink(b.data() + i, (long)std::min<size_t>(1000, b.size() - i))) return -1; return (long)b.size(); }
+long NetGet(const char* p, bool (*sink)(const void*, long), long most) { CHECK(s_net); std::ifstream f(*p == '/' ? s_own + p : s_repo + "/" + p, std::ios::binary); if (!f) return -1; std::vector<char> b((std::istreambuf_iterator<char>(f)), {}); if ((long)b.size() > most) return -1; for (size_t i = 0; i < b.size(); i += 1000) if (!sink(b.data() + i, (long)std::min<size_t>(1000, b.size() - i))) return -1; return (long)b.size(); }
 static void RunWorker() { s_sleeps = 0; try { s_worker(nullptr); } catch (Stop&) {} }
 void* GfxBootstrap(const char*) { return nullptr; } void HookInput() {}
 // the game's side
@@ -74,8 +75,34 @@ static void TestPads() {
     sensor(m, 16, h[0]); CHECK(m[0].dir[0][0] > .99f); PadStep(); CHECK(ReadText() == "done 41"); WriteText("id 42\nx\nend"); PadStep(); CHECK(ReadText() == "bad 42 line 2"); WriteText("id 43\np 0\n"); PadStep(); CHECK(ReadText() == "bad 42 line 2"); WriteText("id 43\np 0\nend"); PadStep(); style(0); PadStep(); CHECK(ReadText() == "done 43"); CHECK(style(1).bits == 0);
     At<u32>(0x370e270) = 1; s_allowed = 1; CHECK(style(0).bits == 1 && PadStates(t, 16, 0) == -1); At<u32>(0x370e270) = 0; g_padOn = false;
 }
+// ---- ELSA's own update, with the power cut before every single change on the SD card
+static string All(const string& p) { std::ifstream f(p, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
+static void Put(const string& p, const string& s) { fsys::create_directories(fsys::path(p).parent_path()); std::ofstream(p, std::ios::binary) << s; }
+static string Sum(const string& s) { u64 h = 0xcbf29ce484222325; for (u8 c : s) h = (h ^ c) * 0x100000001b3; char t[60]; sprintf(t, "%d %016llx", (int)s.size(), (unsigned long long)h); return t; }
+static const string s_name[] = {"npdm.bin", "plugin.bin", "patch.ips"}; static string s_now[] = {"new npdm!", string(70000, 'n'), "new patch!"};
+static void Offer(int damage) { string l = "format = 1\nversion = 99.0.1\nabout = Test.\n"; for (int i = 0; i < 3; i++) { l += s_name[i] + " = " + Sum(s_now[i]) + "\n"; Put(s_own + "/update/" + s_name[i], i == damage ? s_now[i].substr(1) + "x" : s_now[i]); } Put(s_own + "/update/update.ini", l); }
+static void TestOwnUpdate(const string& out) {
+    const string live[] = {SdDir + "/atmosphere/contents/0100D2F00D5C0000/exefs/main.npdm", SdDir + "/atmosphere/contents/0100D2F00D5C0000/exefs/subsdk1", SdDir + "/atmosphere/exefs_patches/ELSA - Modloader/2F6883E890A578CE341BF36530F0883B705C4834.ips"};
+    string was[] = {"old npdm", string(5000, 'o'), "old patch"}; auto& now = s_now; int cuts = 0, finished = 0, stock = 0;
+    auto reset = [&] { for (int i = 0; i < 3; i++) Put(live[i], was[i]); fsys::remove_all(SdDir + "/elsa/update"); fsys::remove_all(SdDir + "/elsa/old"); g_updateReady = false; g_store[0].state = 4; };
+    auto is = [&](string* v) { return All(live[0]) == v[0] && All(live[1]) == v[1] && All(live[2]) == v[2]; };
+    auto cut = [&](int at, bool power) { s_cutAt = at; s_cutPower = power; s_ops = 0; StoreGet(0); s_sleeps = 0; bool hit = false; try { s_worker(nullptr); } catch (Stop&) { hit = s_cutHit; } s_cutAt = 0; s_cutHit = false; s_net = 0; return hit; };
+    CHECK(g_store[0].state == 1 && StrEq(g_store[0].id, "elsa"));
+    for (int d = 0; d < 3; d++) { Offer(d); reset(); cut(0, false); CHECK(g_store[0].state == 5 && is(was) && !g_updateReady && !fsys::exists(SdDir + "/elsa/update")); }
+    Offer(-1); for (int keep = 0; keep < 2; keep++) {                   // keep: the npdm is the same in both versions
+        if (keep) was[0] = now[0]; reset(); cut(0, false); CHECK(g_store[0].state == 1 && is(now) && g_updateReady && !fsys::exists(SdDir + "/elsa/update")); int ops = s_ops; CHECK(ops > 10);
+        for (int at = 1; at <= ops; at++) for (int power = 0; power < 2; power++) {
+            reset(); bool hit = cut(at, power); CHECK(hit || !power); cuts++; bool plugin = All(live[1]) == was[1] || All(live[1]) == now[1], npdm = All(live[0]) == was[0] || All(live[0]) == now[0], patch = fsys::exists(live[2]);
+            CHECK(!patch || (plugin && npdm)); if (patch) CHECK(is(was) || is(now));      // the patch is only there with the plugin and the settings it belongs to
+            if (!power) { CHECK(is(was) || is(now)); CHECK(g_updateReady == is(now) || is(was)); continue; }
+            if (!plugin || !npdm) { stock++; continue; }                  // the game starts without ELSA
+            g_updateReady = false; FinishOwnUpdate(); CHECK(is(was) || is(now)); CHECK(!fsys::exists(SdDir + "/elsa/update")); finished++;
+        }
+    }
+    printf("own update: %d interruptions, %d finished or undone at the next start, %d leave the game without ELSA\n", cuts, finished, stock); g_updateReady = false;
+}
 int main(int c, char** v) {
-    setvbuf(stdout, nullptr, _IONBF, 0); SdDir = v[1]; RomDir = v[2]; string out = v[4]; s_repo = v[5]; std::ifstream f(v[3], std::ios::binary); static std::vector<char> ui((std::istreambuf_iterator<char>(f)), {}); g_uiFile = (const u8*)ui.data();
+    setvbuf(stdout, nullptr, _IONBF, 0); SdDir = v[1]; RomDir = v[2]; string out = v[4]; s_repo = v[5]; std::ifstream f(v[3], std::ios::binary); static std::vector<char> ui((std::istreambuf_iterator<char>(f)), {}); g_uiFile = (const u8*)ui.data(); s_own = string(v[4]) + "/own"; Offer(-1);
     g_main = (u8*)calloc(1, 0x3800000); s_saved[1][0] = 149; s_saved[0][0] = 12; ElsaModuleInit();
     Slot<Result (*)(const char*, void*, size_t)>(0x360eb40)("content", nullptr, 0); CHECK(g_ready); RunWorker();
     using namespace nn::fs; int outfits = 0; std::map<int, int> seen;
@@ -92,6 +119,7 @@ int main(int c, char** v) {
     hk_LoadProfile(s_mgr, user); u8* u = s_mgr + 0x78 + 0x80; CHECK(u[2] == 12); u8 e[0x74]; memcpy(e, u, 0x74); for (auto& [id, k] : seen) { e[2] = (u8)id; memset(e + 0x18, id, 0x5c); hk_SaveProfile(s_mgr, e, user); CHECK(MiiSaved((u8)id)); CHECK(s_saved[0][0] == 12); CHECK(u[2] == id); u[2] = 0; hk_LoadProfile(s_mgr, user); CHECK(u[2] == id); }
     e[2] = 33; hk_SaveProfile(s_mgr, e, user); CHECK(s_saved[0][0] == 33 && u[2] == 33); RunWorker(); hk_LoadProfile(s_mgr, user); CHECK(u[2] == 33);
     // menu
+    { const char* l[] = {"/atmosphere/contents/0100D2F00D5C0000/exefs/main.npdm", "/atmosphere/contents/0100D2F00D5C0000/exefs/subsdk1", "/atmosphere/exefs_patches/ELSA - Modloader/2F6883E890A578CE341BF36530F0883B705C4834.ips"}; for (auto x : l) Put(SdDir + x, "before"); }
     MenuOpen(); Picture((out + "/m1").c_str()); Press(14); Picture((out + "/m2").c_str()); Press(0); Picture((out + "/m3").c_str()); CHECK(RestartNeeded()); Press(2); Picture((out + "/m4").c_str()); Press(1); Press(6); Press(6); Picture((out + "/m5").c_str()); Press(0); RunWorker(); Press(7); Picture((out + "/m6").c_str()); Press(6); Press(0); RunWorker(); Press(6); RunWorker(); Picture((out + "/m7").c_str()); CHECK(g_storeCount >= 1); int before = g_modCount, fresh = -1; for (int i = 0; i < g_storeCount; i++) if (!g_store[i].state) fresh = i; if (fresh >= 0) { StoreGet(fresh); RunWorker(); CHECK(g_store[fresh].state == 1); CHECK(g_modCount == before + 1); CHECK(g_mods[before].on && !g_mods[before].active); } for (int i = 0; i < g_storeCount; i++) if (g_store[i].state == 4) { StoreGet(i); RunWorker(); CHECK(g_store[i].state == 1); } Picture((out + "/m10").c_str()); Press(1); Picture((out + "/m8").c_str()); CHECK(MenuVisible()); CHECK(MenuLight() == 256); Press(0); CHECK(MenuVisible() && MenuLight() < 256); for (int i = 0; i < 25; i++) MenuFrame(s_canvas); CHECK(!MenuVisible() && !MenuLight());
-    TestPads(); MenuOpen(1); Picture((out + "/m9").c_str()); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad;
+    TestPads(); TestOwnUpdate(out); MenuOpen(1); Picture((out + "/m9").c_str()); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad;
 }

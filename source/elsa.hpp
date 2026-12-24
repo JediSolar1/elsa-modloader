@@ -1,6 +1,8 @@
 #pragma once
 #include "nn.hpp"
-#define ELSA_VERSION "0.1.3"
+#ifndef ELSA_VERSION
+#define ELSA_VERSION "0.1.4"
+#endif
 #define SD "elsa:/elsa/"
 constexpr int kMaxMods = 64, kMaxFiles = 4096, kFirstAddedId = 148;
 enum Category : u8 { Game, Map, Custom, kCategories };
@@ -42,6 +44,6 @@ extern bool g_padOn; void HookPads(); void PadStep(bool first = false); int PadS
 // store.cpp
 struct StoreItem { char id[64], name[48], author[32], version[16], about[320], folder[64]; Category category; u8 state; };      // state: 0 not installed, 1 installed, 2 waiting, 3 loading, 4 newer version, 5 failed
 extern StoreItem g_store[32]; extern volatile int g_storeCount; extern volatile u32 g_storeChange; extern char g_storeNote[120];
-void StoreOpen(); void StoreStep(); void StoreGet(int i); bool StoreBusy(); extern volatile bool g_storePicture, g_updateReady; bool AddMod(const char* folder);
+void StoreOpen(); void FinishOwnUpdate(); void StoreStep(); void StoreGet(int i); bool StoreBusy(); extern volatile bool g_storePicture, g_updateReady; bool AddMod(const char* folder);
 // net.cpp
 extern u8 g_netPool[0x600000]; bool NetOpen(); void NetClose(); long NetGet(const char* path, bool (*sink)(const void*, long), long most);

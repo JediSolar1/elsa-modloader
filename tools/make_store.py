@@ -2,10 +2,7 @@
 import re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-def fnv(b):
-    h = 0xcbf29ce484222325
-    for c in b: h = (h ^ c) * 0x100000001b3 & 0xffffffffffffffff
-    return h
+from fnv import fnv
 R = Path(sys.argv[1]); out = ['# Made by elsa-modloader/tools/make_store.py. Run it again after every change in "mods".']
 for d in sorted(p for p in (R / 'mods').iterdir() if (p / 'mod.ini').is_file()):
     ini = dict(re.split(r'\s*=\s*', l, maxsplit=1) for l in (d / 'mod.ini').read_text(encoding='utf-8').splitlines() if '=' in l); assert re.fullmatch(r'[a-z0-9.-]{1,60}', d.name), d.name

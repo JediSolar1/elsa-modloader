@@ -210,7 +210,7 @@ static void FinishUpdates() {                                           // new v
 static void Start() {
     if (MountSdCardForDebug("elsa")) return;
     CreateDirectory("elsa:/elsa"); CreateDirectory(SD "mods"); CreateDirectory(SD "cache"); WriteAll(SD "log.txt", "", 0); Log("ELSA - Modloader " ELSA_VERSION);
-    LoadState(); FinishUpdates(); DirectoryHandle d; long n;
+    LoadState(); FinishOwnUpdate(); FinishUpdates(); DirectoryHandle d; long n;
     if (OpenDirectory(&d, SD "mods", 1) == 0) {
         while (g_modCount < kMaxMods && ReadDirectory(&n, &s_dir[1], d, 1) == 0 && n == 1) {
             Mod& m = g_mods[g_modCount]; if (!LoadMod(s_dir[1].name, m)) continue;

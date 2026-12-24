@@ -45,11 +45,11 @@ static bool LinkUp() {
 static int Fill() { if (s_from == s_have) { s_from = 0; s_have = Con().Read(s_in, sizeof s_in); if (s_have < 0) s_have = 0; } return s_have - s_from; }
 static int Header(char* t, int n) { int k = 0; for (;;) { if (Fill() <= 0) return -1; char c = s_in[s_from++]; if (c == '\n') { t[k] = 0; return k; } if (c != '\r' && k + 1 < n) t[k++] = c; } }
 static bool Same(const char* a, const char* b) { while (*b) { char c = *a++; if (c >= 'A' && c <= 'Z') c += 32; if (c != *b++) return false; } return true; }
-// Gets one file of the mod repository and hands it to sink in pieces. Returns its size, or -1.
+// Gets one file of the mod repository (or, with a "/" in front, of the repository of ELSA) and hands it to sink in pieces. Returns its size, or -1.
 long NetGet(const char* path, bool (*sink)(const void*, long), long most) {
     for (int attempt = 0; attempt < 2; attempt++) {
         bool old = s_linked; if (!LinkUp()) return -1;
-        char t[600]; Line l(t, sizeof t); l << "GET /JediSolar1/switch-sports-mods/main/" << path << " HTTP/1.1\r\nHost: " HOST "\r\nUser-Agent: ELSA/" ELSA_VERSION "\r\nAccept: */*\r\n\r\n";
+        char t[600]; Line l(t, sizeof t); l << "GET /JediSolar1/" << (*path == '/' ? "elsa-modloader/main" : "switch-sports-mods/main/") << path << " HTTP/1.1\r\nHost: " HOST "\r\nUser-Agent: ELSA/" ELSA_VERSION "\r\nAccept: */*\r\n\r\n";
         int n = l.p - t; if (Con().Write(t, n) != n || Header(t, sizeof t) < 0) { Unlink(); if (old) continue; Log("no answer for ", path); return -1; }      // the server closed a kept connection: once more
         int status = Num(t + 9); long size = -1; bool close = false;
         for (;;) { int k = Header(t, sizeof t); if (k < 0) { Unlink(); return -1; } if (!k) break; if (Same(t, "content-length:")) { char* v = t + 15; while (*v == ' ') v++; size = Num(v); } if (Same(t, "connection: close")) close = true; }

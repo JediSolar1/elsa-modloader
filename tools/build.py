@@ -28,6 +28,7 @@ def main():
     OUT.mkdir(exist_ok=True); objs = []; jobs = []
     flags = ['-O2', '-fPIC', '-fvisibility=hidden', '-ffreestanding', '-fno-builtin', '-fno-exceptions', '-fno-rtti', '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-fno-threadsafe-statics', '-ffixed-x18',
              '-mtune=cortex-a57', '-std=gnu++20', '-Wall', '-Wno-misleading-indentation', '-Wno-parentheses', '-Wno-dangling-else', f'-DMAIN_DISTANCE={distance:#x}']
+    if '--version' in sys.argv: flags.append(f'-DELSA_VERSION="{sys.argv[sys.argv.index("--version") + 1]}"')      # only to test the update in the Store tab
     for f in ['crt0.s', 'modname.s', 'core.cpp', 'text.cpp', 'draw.cpp', 'gfx.cpp', 'menu.cpp', 'store.cpp', 'net.cpp', 'pad.cpp']:
         o = OUT / (f + '.o'); objs.append(o); jobs.append((f, subprocess.Popen([T + 'g++', *(flags if f.endswith('cpp') else []), '-c', f, '-o', str(o)], cwd=SRC, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)))
     bad = False
