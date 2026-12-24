@@ -40,6 +40,24 @@ def text(b, o):
     return bytes(b[o + 2:o + 2 + u(b, o, 'H')[0]]).decode()
 
 
+def lowest_bit(name):
+    """Bit that the name tree of a list with one entry must test: the lowest set bit, counted from the last letter."""
+    b = name.encode()
+    return next(i for i in range(len(b) * 8) if b[-1 - i // 8] >> i % 8 & 1)
+
+
+def lookup(b, d, name):
+    """Finds a name the way the game does: walks the tree of the list at d, returns the entry number or -1."""
+    s = name.encode(); last, at = -1, u(b, d + 8 + 4, 'H')[0]
+    while True:
+        bit, *way = u(b, d + 8 + 16 * at, 'iHH')
+        if bit <= last:
+            break
+        last, i = bit, bit // 8
+        at = way[s[-1 - i] >> bit % 8 & 1 if i < len(s) else 0]
+    return at - 1 if at and text(b, u(b, d + 8 + 16 * at + 8, 'Q')[0]) == name else -1
+
+
 def up(n, a):
     return -(-n // a) * a
 
@@ -419,7 +437,8 @@ def inject(data, mesh, new_name, shape=None):
     d = u(b, 0x30, 'Q')[0]
     if u(b, d + 4, 'I')[0] != 1:
         raise SystemExit('the donor holds more than one model')
-    p(b, d + 8 + 16, 'I', 0)                                                     # name search in a list of one always ends at this entry
+    p(b, d + 8 + 16, 'I', lowest_bit(new_name))                                  # the game searches by this bit; a wrong one makes it wait for ever
+    assert lookup(b, d, new_name) == 0
     old_v = np.vstack([m.attr(sh, '_p0')[:, :3] for sh in m.shapes])
     grow = max((old_v.min(0) - mesh['V'].min(0)).max(), (mesh['V'].max(0) - old_v.max(0)).max())
     if grow > .08:

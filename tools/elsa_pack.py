@@ -52,7 +52,7 @@ def rename_model(data, new):
     m = bfres.Model(data); b = bytearray(data); at = bfres.u(b, m.fmdl + 8, 'Q')[0]; old = m.name
     if len(new) > len(old): new = new[:len(old)]
     b[at:at + 2 + len(old)] = struct.pack('<H', len(new)) + new.encode().ljust(len(old), b'\0')
-    d = bfres.u(b, 0x30, 'Q')[0]; assert bfres.u(b, d + 4, 'I')[0] == 1, 'one model expected'; bfres.p(b, d + 24, 'I', 0)
+    d = bfres.u(b, 0x30, 'Q')[0]; assert bfres.u(b, d + 4, 'I')[0] == 1, 'one model expected'; bfres.p(b, d + 24, 'I', bfres.lowest_bit(new)); assert bfres.lookup(b, d, new) == 0
     assert bfres.Model(bytes(b)).name == new; return bytes(b), old, new
 
 def outfit(src, dst, s, ini):
