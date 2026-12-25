@@ -9,7 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]; SRC = ROOT / 'source'; OUT = ROOT / 
 T = DKP + '/devkitA64/bin/aarch64-none-elf-'; TITLE = '0100D2F00D5C0000'; BUILD = '2F6883E890A578CE341BF36530F0883B705C4834'
 # place in main, instruction that is there now, entry in crt0.s
 HOOKS = [(0x83c224, 0xd101c3ff), (0x83d5d4, 0xd10203ff), (0x845424, 0xd101c3ff), (0x84421c, 0x17ffffda), (0x844cb0, 0x17ffffda), (0x217d2c0, 0xf9400029), (0x229e674, 0xf9400009),
-         (0xf2d534, 0xd10343ff), (0xf2f87c, 0xd101c3ff), (0x229e854, 0xf9400009)]
+         (0xf2d534, 0xd10343ff), (0xf2f87c, 0xd101c3ff), (0x229e854, 0xf9400009),
+         (0xc3a4d8, 0xd10303ff), (0x81bf94, 0xd10183ff), (0xbe37a4, 0x94000dd6), (0x845744, 0xd101c3ff),
+         (0x8014c4, 0x940002e7), (0x8016d4, 0x94000263), (0x801860, 0x94000200), (0x801a70, 0x9400017c),
+         (0x8baff8, 0xa9ba7bfd),
+         (0xbdb7a0, 0xd10443ff), (0x1c62464, 0x14000035), (0x153f4c4, 0x97e6eb25)]
+CALLS = {0xbe37a4, 0x8014c4, 0x8016d4, 0x801860, 0x801a70, 0x153f4c4}                                                  # these are calls, not jumps
+# plain changes: a Mii head is built with both hairs and both noses (nn::mii flags 1 hair, 2 hair for hats, 8 nose, 0x10 flat nose; the game asks for 9)
+WORDS = [(0x272c240, 0xd2800128, 0xd2800368)]
 
 def sizes(p):
     b = p.read_bytes(); assert b[:4] == b'NSO0', p
@@ -29,7 +36,7 @@ def main():
     flags = ['-O2', '-fPIC', '-fvisibility=hidden', '-ffreestanding', '-fno-builtin', '-fno-exceptions', '-fno-rtti', '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-fno-threadsafe-statics', '-ffixed-x18',
              '-mtune=cortex-a57', '-std=gnu++20', '-Wall', '-Wno-misleading-indentation', '-Wno-parentheses', '-Wno-dangling-else', f'-DMAIN_DISTANCE={distance:#x}']
     if '--version' in sys.argv: flags.append(f'-DELSA_VERSION="{sys.argv[sys.argv.index("--version") + 1]}"')      # only to test the update in the Store tab
-    for f in ['crt0.s', 'modname.s', 'core.cpp', 'text.cpp', 'draw.cpp', 'gfx.cpp', 'menu.cpp', 'store.cpp', 'net.cpp', 'pad.cpp']:
+    for f in ['crt0.s', 'modname.s', 'core.cpp', 'text.cpp', 'draw.cpp', 'gfx.cpp', 'menu.cpp', 'store.cpp', 'net.cpp', 'pad.cpp', 'courts.cpp', 'items.cpp', 'rackets.cpp', 'hats.cpp', 'balls.cpp', 'gear.cpp']:
         o = OUT / (f + '.o'); objs.append(o); jobs.append((f, subprocess.Popen([T + 'g++', *(flags if f.endswith('cpp') else []), '-c', f, '-o', str(o)], cwd=SRC, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)))
     bad = False
     for f, p in jobs:
@@ -46,7 +53,8 @@ def main():
     if miss: raise SystemExit('the SDK of the game does not have: ' + ', '.join(miss))
     parts = []
     for i, (a, old) in enumerate(HOOKS):
-        assert struct.unpack_from('<I', t, a)[0] == old, hex(a); to = distance + 0x20 + 4 * i - a; assert 0 < to < 1 << 27; parts.append((a, struct.pack('<I', 0x14000000 | to >> 2)))
+        assert struct.unpack_from('<I', t, a)[0] == old, hex(a); to = distance + 0x20 + 4 * i - a; assert 0 < to < 1 << 27; parts.append((a, struct.pack('<I', (0x94000000 if a in CALLS else 0x14000000) | to >> 2)))
+    for a, old, new in WORDS: assert struct.unpack_from('<I', t, a)[0] == old, hex(a); parts.append((a, struct.pack('<I', new)))
     parts.sort(); (pa / f'{BUILD}.ips').write_bytes(b'IPS32' + b''.join(struct.pack('>IH', a + 0x100, 4) + d for a, d in parts) + b'EEOF')
     print('built', sd, 'plugin', (ex / 'subsdk1').stat().st_size, 'bytes, distance', hex(distance), 'imports', len(need))
 

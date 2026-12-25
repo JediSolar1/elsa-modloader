@@ -2,8 +2,8 @@
 #include "ui.hpp"
 #include <arm_neon.h>
 static void* (*s_get)(void*, const char*); static void* s_device; static void* s_tex[8]; static int s_texCount, s_failed;
-alignas(0x1000) static u8 s_frame[1920 * 1080 * 4], s_cmdMem[4][0x1000]; static u32 s_canvas[kW * kH];
-struct Obj { alignas(16) u8 b[0x200]; }; static Obj s_pool, s_cmdPool, s_builder, s_cmd[4]; alignas(16) static u8 s_control[4][0x1000];
+alignas(0x1000) static u8 s_frame[1920 * 1080 * 4], s_cmdMem[4][0x10000]; static u32 s_canvas[kW * kH];
+struct Obj { alignas(16) u8 b[0x200]; }; static Obj s_pool, s_cmdPool, s_builder, s_cmd[4]; alignas(16) static u8 s_control[4][0x4000];
 static bool s_made; static int s_turn; static u64 s_address;
 static void (*o_present)(void*, void*, int); static void (*o_setTextures)(void*, int, void* const*);
 template <class T> static T Get(const char* n) { return (T)s_get(s_device, n); }
@@ -36,6 +36,16 @@ static void Stretch(int w, int h) {                                     // 1280 
         }
     }
 }
+static void StretchPart(const ItemsArea& a, int w, int h) {               // the same for a part of the picture, which is stored without gaps
+    u32* o = (u32*)s_frame + a.at; if (w == kW) { for (int y = 0; y < a.h; y++) memcpy(o + y * a.w, s_canvas + (a.y + y) * kW + a.x, a.w * 4); return; }
+    for (int y = a.y; y < a.y + a.h; y++) {
+        u32 p = (u32)(((2 * y + 1) * (u64)kH * 256) / (2 * h)) - 128, fy = p & 255; const u32 *r0 = s_canvas + (p >> 8) * kW, *r1 = r0 + kW;
+        for (int x = a.x; x < a.x + a.w; x++) {
+            u32 q = (u32)(((2 * x + 1) * (u64)kW * 256) / (2 * w)) - 128, i = q >> 8, f = q & 255; auto row = [&](u32 p0, u32 p1, u32& rb, u32& g) { rb = (((p0 & 0xff00ff) * (256 - f) + (p1 & 0xff00ff) * f) >> 8) & 0xff00ff; g = (((p0 >> 8 & 255) * (256 - f) + (p1 >> 8 & 255) * f) >> 8); };
+            u32 b0, g0, b1, g1; row(r0[i], r0[i + 1], b0, g0); row(r1[i], r1[i + 1], b1, g1); *o++ = (((b0 * (256 - fy) + b1 * fy) >> 8) & 0xff00ff) | ((g0 * (256 - fy) + g1 * fy) >> 8) << 8 | 0xff000000;
+        }
+    }
+}
 // While the page fades, a new picture is needed every frame. The game leaves no memory for a second one, so the slow half (making the rows wider)
 // is done once, into the memory of the network, which is never open during a fade. The rest is quick.
 static_assert(sizeof g_netPool >= 1920 * kH * 4);
@@ -63,11 +73,38 @@ static void My_Present(void* queue, void* window, int index) {
         if (v.w > 0 && v.h > 0 && v.x >= 0 && v.y >= 0 && v.x + v.w <= w && v.y + v.h <= h) { w = v.w; h = v.h; } else v.x = v.y = 0;
         if (w <= 1920 && h <= 1080) {
             static bool fading; bool fresh = MenuFrame(s_canvas) || w != lw || h != lh; int light = MenuLight(); lw = w; lh = h;
-            if (light < 256 && !(w & 3)) { if ((fresh || !fading) && w != kW) Widen(w); Fade(w, h, light); fading = fresh = true; } else if (fresh || fading) { Stretch(w, h); fading = false; fresh = true; }
+            // ELSA's thread may be reading a file into the memory of the network. The console takes that memory away from the game during the read,
+            // so it must not even be looked at then. The page of the courts is completely black for that time.
+            if (light < 256 && (!light || (PickerOpen() && PickBusy()))) { u32* o = (u32*)s_frame; for (int i = 0; i < w * h; i++) o[i] = 0xff000000; fading = false; fresh = true; }
+            else if (light < 256 && !(w & 3)) { if ((fresh || !fading) && w != kW) Widen(w); Fade(w, h, light); fading = fresh = true; } else if (fresh || fading) { Stretch(w, h); fading = false; fresh = true; }
             if (fresh) p_PoolFlush(&s_pool, 0, (size_t)w * h * 4);
             int k = s_turn = (s_turn + 1) % 4; void* c = &s_cmd[k]; Region r = {v.x, v.y, 0, w, h, 1};
-            p_CmdMemory(c, &s_cmdPool, k * 0x1000, 0x1000); p_CmdControl(c, s_control[k], 0x1000); p_CmdBegin(c);
+            p_CmdMemory(c, &s_cmdPool, k * sizeof s_cmdMem[0], sizeof s_cmdMem[0]); p_CmdControl(c, s_control[k], sizeof s_control[0]); p_CmdBegin(c);
             p_CmdBarrier(c, 1 | 0x10); p_CmdRow(c, w * 4); p_CmdCopy(c, s_address, t, nullptr, &r, 0); p_CmdBarrier(c, 1 | 0x10);
+            u64 handle = p_CmdEnd(c); p_Submit(queue, 1, &handle);
+        }
+    }
+    else if (ItemsVisible() && index >= 0 && index < s_texCount && s_tex[index] && Make()) {     // the page "Custom Items" on the Customize screen
+        void* t = s_tex[index]; int w = p_TexWidth(t), h = p_TexHeight(t); Rect v = {0, 0, 0, 0}; p_WindowCrop(window, &v);
+        if (v.w > 0 && v.h > 0 && v.x >= 0 && v.y >= 0 && v.x + v.w <= w && v.y + v.h <= h) { w = v.w; h = v.h; } else v.x = v.y = 0;
+        static ThumbLine line[400]; static ItemsArea area; bool fresh = false; int n = ItemsParts(s_canvas, w, h, line, 400, fresh, area);
+        if (n) {
+            if (fresh) { StretchPart(area, w, h); p_PoolFlush(&s_pool, area.at * 4l, (size_t)area.w * area.h * 4); }
+            int k = s_turn = (s_turn + 1) % 4; void* c = &s_cmd[k]; p_CmdMemory(c, &s_cmdPool, k * sizeof s_cmdMem[0], sizeof s_cmdMem[0]); p_CmdControl(c, s_control[k], sizeof s_control[0]); p_CmdBegin(c); p_CmdBarrier(c, 1 | 0x10); p_CmdRow(c, area.w * 4);
+            for (int i = 0; i < n; i++) { Region r = {v.x + line[i].x, v.y + line[i].y, 0, line[i].w, line[i].h, 1}; p_CmdCopy(c, s_address + line[i].at, t, nullptr, &r, 0); }
+            p_CmdBarrier(c, 1 | 0x10); static bool told; if (!told) { told = true; if (auto used = Get<size_t (*)(const void*)>("nvnCommandBufferGetCommandMemoryUsed")) Log("Custom Items: parts of the page", "", n), Log("command memory used, of 65536", "", (long)used(c)); }
+            u64 handle = p_CmdEnd(c); p_Submit(queue, 1, &handle);
+        }
+    }
+    else if (CourtCount() && index >= 0 && index < s_texCount && s_tex[index] && Make()) {       // the small picture in the row "Map Selector"
+        void* t = s_tex[index]; int w = p_TexWidth(t), h = p_TexHeight(t); Rect v = {0, 0, 0, 0}; p_WindowCrop(window, &v);
+        if (v.w > 0 && v.h > 0 && v.x >= 0 && v.y >= 0 && v.x + v.w <= w && v.y + v.h <= h) { w = v.w; h = v.h; } else v.x = v.y = 0;
+        static ThumbLine line[kThumbLines]; bool fresh = false; int n = w <= 1920 && h <= 1080 ? CourtThumb((u32*)s_frame, w, h, line, fresh) : 0;
+        if (n) {
+            if (fresh) p_PoolFlush(&s_pool, 0, 4 * 0x20000);
+            int k = s_turn = (s_turn + 1) % 4; void* c = &s_cmd[k]; p_CmdMemory(c, &s_cmdPool, k * sizeof s_cmdMem[0], sizeof s_cmdMem[0]); p_CmdControl(c, s_control[k], sizeof s_control[0]); p_CmdBegin(c); p_CmdBarrier(c, 1 | 0x10); p_CmdRow(c, 1024);
+            for (int i = 0; i < n; i++) { Region r = {v.x + line[i].x, v.y + line[i].y, 0, line[i].w, line[i].h, 1}; p_CmdCopy(c, s_address + line[i].at, t, nullptr, &r, 0); }
+            p_CmdBarrier(c, 1 | 0x10); static bool told; if (!told) { told = true; if (auto used = Get<size_t (*)(const void*)>("nvnCommandBufferGetCommandMemoryUsed")) Log("Map Selector: parts of the small picture", "", n), Log("command memory used, of 16384", "", (long)used(c)); }
             u64 handle = p_CmdEnd(c); p_Submit(queue, 1, &handle);
         }
     }
@@ -85,14 +122,15 @@ void* GfxBootstrap(const char* name) { void* p = nvnBootstrapLoader(name); if (p
 
 // ---------------------------------------------------------------- controllers: while the menu is open the game sees no buttons
 using namespace nn::hid; static u32 s_release;
-template <class S> static int States(S* out, int room, const u32& id) {
+template <class S, int kind> static int States(S* out, int room, const u32& id) {
     int n = PadStates(out, room, id); if (n < 0) n = GetNpadStates(out, room, id); if (n <= 0) return n;
-    bool menu = MenuVisible(); u64 all = out[0].buttons; if (menu) MenuInput(out[0].buttons, out[0].lx, out[0].ly);
-    u32 bit = 1u << (id & 31); if (menu || MenuVisible()) s_release = ~0u; else if (!(all & 0xffff)) s_release &= ~bit;      // the button that closed the menu must not reach the game
-    if (menu || (s_release & bit)) for (int i = 0; i < n; i++) { out[i].buttons = 0; out[i].lx = out[i].ly = out[i].rx = out[i].ry = 0; }
+    bool menu = MenuVisible(); u64 all = out[0].buttons; if (menu) MenuInput(out[0].buttons, out[0].lx, out[0].ly, kind * 9 + (id < 8 ? id : 8));
+    bool items = ItemsOpen(); if (items) ItemsInput(kind * 9 + (id < 8 ? id : 8), all, out[0].lx, out[0].ly);
+    u32 bit = 1u << (id & 31); if (menu || items || MenuVisible()) s_release = ~0u; else if (!(all & 0xffff)) s_release &= ~bit;      // the button that closed the menu must not reach the game
+    if (menu || items || (s_release & bit)) for (int i = 0; i < n; i++) { out[i].buttons = items ? out[i].buttons & 0x300 : 0; out[i].lx = out[i].ly = out[i].rx = out[i].ry = 0; }
     return n;
 }
 void HookInput() {
-    At<void*>(0x360ec40) = (void*)States<NpadFullKeyState>; At<void*>(0x360ec48) = (void*)States<NpadJoyLeftState>; At<void*>(0x360ec50) = (void*)States<NpadJoyRightState>;
-    At<void*>(0x360ec58) = (void*)States<NpadHandheldState>; At<void*>(0x360ec60) = (void*)States<NpadJoyDualState>;
+    At<void*>(0x360ec40) = (void*)States<NpadFullKeyState, 0>; At<void*>(0x360ec48) = (void*)States<NpadJoyLeftState, 1>; At<void*>(0x360ec50) = (void*)States<NpadJoyRightState, 2>;
+    At<void*>(0x360ec58) = (void*)States<NpadHandheldState, 3>; At<void*>(0x360ec60) = (void*)States<NpadJoyDualState, 4>;
 }

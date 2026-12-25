@@ -20,6 +20,18 @@ elsa_entries:
     b hk_LoadProfile
     b hk_SaveProfile
     b hk_FindTextB
+    b hk_Validate
+    b hk_SetLastHuman
+    b hk_AttachParent
+    b hk_MovePairToFront
+    b hk_LoadShape
+    b hk_LoadShape
+    b hk_LoadShape
+    b hk_LoadShape
+    b hk_SendPlayer
+    b hk_FollowAttach
+    b hk_SlideCount
+    b hk_Locked
     .org 0x80
 __mod0:
     .ascii "MOD0"
@@ -50,6 +62,30 @@ orig_\name:
     ORIG SizeFind,      5, ldr x9, [x1]
     ORIG FindText,      6, ldr x9, [x0]
     ORIG FindTextB,     9, ldr x9, [x0]
+    ORIG Validate,     10, sub sp, sp, #0xc0
+    ORIG SetLastHuman, 11, sub sp, sp, #0x60
+    ORIG MovePairToFront, 13, sub sp, sp, #0x70
+    ORIG SendPlayer,   14, stp x29, x30, [sp, #-0x60]!
+    ORIG FollowAttach, 15, sub sp, sp, #0x110
+
+// Called in place of PlayerEquip_GetAttachParent (0xbe37a4): x0 = PlayerEquip, x1 = where the parent's category is, w26 = category, w28 = "waits for its parent".
+// Added hats and masks hang on the player itself, like a head does. The game would hang a hat on the hair item, and a Mii has none.
+hk_AttachParent:
+    stp  x29, x30, [sp, #-0x20]!
+    mov  x29, sp
+    stp  x0, x1, [sp, #0x10]
+    mov  w1, w26
+    bl   HangsOnPlayer
+    mov  w9, w0
+    ldp  x0, x1, [sp, #0x10]
+    ldp  x29, x30, [sp], #0x20
+    cbz  w9, 1f
+    mov  w9, #-1
+    str  w9, [x1]
+    mov  w28, wzr
+1:  adrp x16, g_back + 8*12
+    ldr  x16, [x16, #:lo12:g_back + 8*12]
+    br   x16
 
 // End of GetClothesEarnedOrder / GetClothesEquippedOrder: x20 is the list that the page shows.
 hk_EarnedEnd:

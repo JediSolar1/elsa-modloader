@@ -2,10 +2,11 @@
 
 A mod loader with an in-game menu for **Nintendo Switch Sports 1.5.0** on a Switch with Atmosphère.
 
-**Status:** early version. Seen working on a real Switch: the menu, the title screen, the store with an update, turning mods on and off, the unlock mod, outfits with the same ID, and the volleyball tutorial in an added outfit. Full matches and the other sports are not tested yet.
+**Status:** early version. Seen working on a real Switch, all with the Guest player on the TV: the menu, the title screen, the store with an update, turning mods on and off, the unlock mod, outfits with the same ID, the Custom Items page, added hats, masks, rackets, balls and courts, and full tennis matches. User profiles and handheld play are not tested with the new parts of 0.2.0 yet.
 
 - **Two outfits with the same ID both work.** ELSA gives every added outfit its own free number while the game starts. Mod makers do not have to agree on IDs.
 - **A menu in the game** with four tabs: Game Altering, Map Additions, Customization and Store. Turn mods on and off with A, read about them with X.
+- **Custom Items**, a button on the Customize screen since 0.2.0: one page with all added outfits, hats, rackets, balls and masks, to try on and to wear. Miis can wear added hats and masks.
 - **A store** that shows the mods of [switch-sports-mods](https://github.com/JediSolar1/switch-sports-mods) and downloads them.
 - **Saves stay clean.** The save always holds an outfit of the game. What a player really wears is kept in `sd:/elsa/state.ini`, so removing a mod cannot break a save. Version 0.1.0 had a bug here: it stored damaged Mii data when a Mii wore an added outfit, so the game showed its default character instead. Use 0.1.1 or later, and choose the Mii once more under Customize > Body if that happened to you.
 - On the title screen, Play Locally is the big button and ELSA - Modloader is the second one.
@@ -14,7 +15,7 @@ Changes start after you close and restart the game. ELSA tells you when that is 
 
 ## Install
 
-1. Unpack [ELSA-Modloader-0.1.4.zip](download/ELSA-Modloader-0.1.4.zip) to the root of the SD card.
+1. Unpack [ELSA-Modloader-0.2.0.zip](download/ELSA-Modloader-0.2.0.zip) to the root of the SD card.
 2. Put mods into `sd:/elsa/mods/`, one folder per mod, or get them from the Store tab.
 3. Start the game and choose **ELSA - Modloader** on the title screen.
 
@@ -45,8 +46,9 @@ type = files
 about = One or two sentences.
 ```
 
+- `format` is 1, or 2 for the types that came with ELSA 0.2.0: `piece` (hats and masks), `racket`, `ball`, `courts` and `headwear`, and for `files` that add a court. Older versions then refuse the mod (the Store tab says "Failed") instead of installing it wrongly. Write "Needs ELSA 0.2.0" in `about` too.
 - `id` never changes after the first release.
-- `category` is `customization`, `map` or `game`. `type` is `files`, `outfit`, `patch` or `controls`.
+- `category` is `customization`, `map` or `game`. `type` is `files`, `outfit`, `patch`, `controls` or `courts`.
 - `|` in `about` starts a new line.
 
 | Type | Contents |
@@ -55,6 +57,7 @@ about = One or two sentences.
 | `patch` | `patch/2F6883E890A578CE341BF36530F0883B705C4834.ips` |
 | `outfit` | `romfs/...` of one added outfit. Do not write this by hand, use the packer |
 | `controls` | nothing else. It switches on the test controls that are built into ELSA, see below |
+| `courts` | `courts/...`. It switches on the Map Selector. To add a court, use `files` and read [docs/ADD-A-COURT.md](docs/ADD-A-COURT.md) |
 
 `card.qoi` (268 x 306) is the picture in the menu. For outfits, use a screenshot of a Mii who wears it.
 
@@ -67,6 +70,10 @@ python -I tools/elsa_pack.py my-mod.json OUT_FOLDER
 The settings are explained at the top of [tools/elsa_pack.py](tools/elsa_pack.py). It needs Python 3.11 or newer with `numpy`, `byml` and `zstandard`.
 
 If two mods change the same file, the first one in the alphabet wins and the menu says so on the other one.
+
+### Custom Items
+
+The Customize screen has a button that opens a page with every added item, sorted into 12 tabs. `kind` in `mod.ini` chooses the tab: read [docs/CUSTOM-ITEMS.md](docs/CUSTOM-ITEMS.md). New hats and masks, also for Miis: [docs/ADD-A-HAT.md](docs/ADD-A-HAT.md). Tennis rackets: `type = racket`, see `source/rackets.cpp` and `tools/racket.py`.
 
 ### Do not damage the player's Mii
 
@@ -99,10 +106,10 @@ To publish a new version: raise `ELSA_VERSION` in `source/elsa.hpp`, build, run 
 
 ## How it works
 
-`subsdk1` is loaded next to the game's own program. It takes over SDK calls in the game's import table (files, controllers, graphics), and ten places in the program jump to it through a small patch, which only fits build `2f6883e890a578ce341bf36530f0883b705c4834`. The code is short and commented: `core.cpp` loads mods and protects the save, `menu.cpp` is the page, `draw.cpp` and `gfx.cpp` put it on the screen, `store.cpp` and `net.cpp` are the store.
+`subsdk1` is loaded next to the game's own program. It takes over SDK calls in the game's import table (files, controllers, graphics), and 22 places in the program jump to it through a small patch, which only fits build `2f6883e890a578ce341bf36530f0883b705c4834`. The code is short and commented: `core.cpp` loads mods and protects the save, `menu.cpp` is the page, `draw.cpp` and `gfx.cpp` put it on the screen, `store.cpp` and `net.cpp` are the store.
 
 The places in the game were found in [the decompilation of Switch Sports](https://github.com/JediSolar1/sports-decomp).
 
 ## Licences
 
-The letters in the menu (in `assets/ui.bin`) are [Oxanium](https://github.com/sevmeyer/oxanium), Copyright 2019 The Oxanium Project Authors, under the [SIL Open Font License 1.1](https://openfontlicense.org). No game files are included. This is a fan project and has nothing to do with Nintendo.
+The letters in the menu (in `assets/ui.bin`) are [Oxanium](https://github.com/sevmeyer/oxanium), Copyright 2019 The Oxanium Project Authors, under the [SIL Open Font License 1.1](https://openfontlicense.org). The puzzle piece on the Custom Items button is from [Lucide](https://lucide.dev), Copyright Lucide Contributors, under the [ISC License](https://lucide.dev/license). No game files are included. This is a fan project and has nothing to do with Nintendo.

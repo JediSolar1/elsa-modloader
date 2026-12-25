@@ -24,6 +24,8 @@ static inline f32 Sqrt(f32 v) { return sqrtf(v); }
 #else
 static inline f32 Sqrt(f32 v) { f32 r; asm("fsqrt %s0, %s1" : "=w"(r) : "w"(v)); return r; }
 #endif
+f32 Root(f32 v) { return v > 0 ? Sqrt(v) : 0; }
+void Dot(int x, int y, u32 c, u32 a) { if (x >= 0 && y >= 0 && x < kW && y < kH) Mix(g_px[y * kW + x], c, a); }
 void Round(f32 x, f32 y, f32 w, f32 h, f32 r, u32 c) {
     if (r > w / 2) r = w / 2; if (r > h / 2) r = h / 2;
     for (int j = (int)y < 0 ? 0 : (int)y; j < y + h && j < kH; j++) {
@@ -66,7 +68,7 @@ void Backdrop() {                                                       // light
 }
 // ---- pictures
 struct Slot { u64 key; int w, h; u32 used; }; static Slot s_slot[10]; static u32 s_pic[10][268 * 306]; static u8 s_file[0x80000]; static u32 s_time;
-static bool Qoi(const u8* p, long n, u32* out, int w, int h) {
+bool Qoi(const u8* p, long n, u32* out, int w, int h) {
     if (n < 22 || memcmp(p, "qoif", 4)) return false; auto be = [&](int o) { return (int)(p[o] << 24 | p[o + 1] << 16 | p[o + 2] << 8 | p[o + 3]); };
     if (be(4) != w || be(8) != h) return false;
     u32 seen[64] = {}; u8 r = 0, g = 0, b = 0, a = 255; int run = 0; long i = 14, end = n - 8;
@@ -85,17 +87,20 @@ static bool Qoi(const u8* p, long n, u32* out, int w, int h) {
     return true;
 }
 void DropPictures() { for (auto& s : s_slot) s = {}; }
-bool Picture(const char* path, int x, int y, int w, int h, u32 fade, int inset, f32 round) {
-    if (w * h > 268 * 306) return false;
+const u32* Pixels(const char* path, int w, int h) {
+    if (w * h > 268 * 306) return nullptr;
     u64 key = Hash(path); int at = 0; for (int i = 0; i < 10; i++) { if (s_slot[i].key == key) { at = i; goto ready; } if (s_slot[i].used < s_slot[at].used) at = i; }
     { long n = ReadAll(path, s_file, sizeof s_file); s_slot[at] = {key, 0, 0, 0}; if (n > 0 && Qoi(s_file, n, s_pic[at], w, h)) s_slot[at].w = w, s_slot[at].h = h; }
 ready:
-    s_slot[at].used = ++s_time; if (s_slot[at].w != w || s_slot[at].h != h) return false;
+    s_slot[at].used = ++s_time; return s_slot[at].w != w || s_slot[at].h != h ? nullptr : s_pic[at];
+}
+bool Picture(const char* path, int x, int y, int w, int h, u32 fade, int inset, f32 round) {
+    const u32* pic = Pixels(path, w, h); if (!pic) return false;
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) if (x + i >= 0 && x + i < kW && y + j >= 0 && y + j < kH) {
         if (i < inset || j < inset || i >= w - inset) continue;
         f32 a = 1, px = i + .5f - inset, py = j + .5f - inset, right = w - 2 * inset - px, dx = px < right ? round - px : round - right, dy = round - py;       // round corners at the top
         if (dx > 0 && dy > 0) { a = round + .5f - Sqrt(dx * dx + dy * dy); if (a <= 0) continue; if (a > 1) a = 1; }
-        u32 v = s_pic[at][j * w + i]; Mix(g_px[(y + j) * kW + x + i], v | 0xff000000, (u32)((v >> 24) * fade / 255 * a));
+        u32 v = pic[j * w + i]; Mix(g_px[(y + j) * kW + x + i], v | 0xff000000, (u32)((v >> 24) * fade / 255 * a));
     }
     return true;
 }

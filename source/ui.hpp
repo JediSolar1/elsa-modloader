@@ -17,3 +17,6 @@ void DrawIcon(Icon i, bool big, int x, int y, u32 c);
 void Backdrop();
 bool Picture(const char* path, int x, int y, int w, int h, u32 fade, int inset, f32 round);          // QOI file with exactly w x h pixels
 void DropPictures();
+const u32* Pixels(const char* path, int w, int h);                       // the picture from the memory of the cards, at most 268 x 306 pixels in all
+bool Qoi(const u8* file, long size, u32* out, int w, int h); f32 Root(f32 v); void Dot(int x, int y, u32 c, u32 a);
+u32 Blend(u32 a, u32 b, f32 t); void Stroke(f32 x0, f32 y0, f32 x1, f32 y1, f32 r, u32 c); void Chevron(f32 x, f32 y, f32 z, bool left);      // courts.cpp

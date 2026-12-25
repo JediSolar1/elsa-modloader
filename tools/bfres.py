@@ -281,7 +281,11 @@ class Bntx:
             p(b, e['ptr'], f'{len(ptrs)}Q', *ptrs)
             body += blob
         tail = bytearray(b[rlt:])
-        end = up(s.data + 0x10 + len(body), 0x1000)
+        # The game makes a graphics memory pool out of this block: start and length must be multiples of 0x1000, or it crashes.
+        body += b'\0' * (up(len(body), 0x1000) - len(body))
+        end = s.data + 0x10 + len(body)
+        if end % 0x1000 or (s.at + end) % 0x1000:
+            raise SystemExit('the texture data does not start at a multiple of 0x1000')
         head = b[:s.data + 0x10]
         p(head, s.data + 8, 'Q', len(body) + 0x10)
         p(head, 0x18, 'II', end, end + len(tail))

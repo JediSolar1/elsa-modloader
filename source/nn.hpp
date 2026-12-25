@@ -10,7 +10,7 @@ using Result = u32;
 extern "C" {
 void* memcpy(void*, const void*, size_t); void* memset(void*, int, size_t); void* memmove(void*, const void*, size_t); int memcmp(const void*, const void*, size_t);
 size_t strlen(const char*); int strcmp(const char*, const char*); int strncmp(const char*, const char*, size_t);
-void* nvnBootstrapLoader(const char*);
+void* nvnBootstrapLoader(const char*); u64 nnosGetSystemTick();
 }
 namespace nn::fs {
 struct FileHandle { void* h; }; struct DirectoryHandle { void* h; }; struct WriteOption { int flags; };
@@ -29,6 +29,7 @@ namespace nn { struct TimeSpan { s64 ns; }; }
 namespace nn::os {
 struct alignas(16) ThreadType { u8 b[0x400]; };
 Result CreateThread(ThreadType*, void (*)(void*), void*, void*, size_t, int); void StartThread(ThreadType*); void SleepThread(nn::TimeSpan);
+struct MutexType; void UnlockMutex(MutexType*);
 }
 namespace nn::hid {
 struct NpadState { s64 number; u64 buttons; s32 lx, ly, rx, ry; u32 attr, pad; };       // the same 0x28 bytes for every style

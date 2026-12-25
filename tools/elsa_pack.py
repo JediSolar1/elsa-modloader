@@ -1,9 +1,14 @@
 """Turns an ordinary outfit mod (a romfs folder), a code patch (.ips) or a folder of changed files into an ELSA mod.
 
     python -I tools/elsa_pack.py SETTINGS.json OUT_FOLDER
+    python -I tools/elsa_pack.py icon MOD_FOLDER PICTURE.png        only adds icon.qoi, the picture for the Custom Items page, to a finished mod
 
 SETTINGS.json: id ("author.mod-name", never change it later), name, author, version, about, category ("game", "map" or "customization"),
-  and one of: "outfit" (romfs folder with one added outfit), "patch" (.ips file for Atmosphere), "files" (romfs folder with changed files).
+  and one of: "outfit" (romfs folder with one added outfit), "patch" (.ips file for Atmosphere), "files" (romfs folder with changed files),
+  "racket" (path of a model without its ending: .npz and .png, see racket.py) with "donor" (outfit .bfres[.zs]) and, if wanted, "other_hand" (a second model for the free hand).
+  "ball" (tennis ball: path of a model without its ending, .npz and .png, see ball.py) with "donor",
+  or "piece" ("hat" or "mask") with "mesh" (npz), "texture" (PNG), "donor" (outfit bfres) and "donor_thumb": see docs/ADD-A-HAT.md.
+  "hood": true for an outfit with a raised hood.
   "card": PNG for the menu (cut to 268 x 306), "icon": square PNG with transparent background for the game's own outfit page.
 An outfit gets file names that belong to its id only, so it can never clash with another outfit, and ELSA fills in its number.
 """
@@ -85,27 +90,78 @@ def outfit(src, dst, s, ini):
     sh = '.product.Nin_NX_NVN.sarc.zs'; stock = s.get('shaders', 'Ply_Clothes19')      # the game's own shader file is used, it is not part of the mod
     ini.append(('borrow', f'Model/{new}{sh} < Model/{stock}{sh}'))
 
+def piece(kind, dst, s, ini):
+    """A new hat or mask. The five settings files are written here; the shaders are borrowed from the player's own game."""
+    import byml, zstandard, hat, bfres
+    tag = short_name(s['id']); cap = kind == 'hat'; pre, folder = ('Cap', 'Cap') if cap else ('AccessoryMouth', 'Accessory'); item = pre + 'E' + tag; model = 'Ply_CapE' + tag if cap else 'Ply_MaskE' + tag
+    pack = zstandard.ZstdCompressor(level=19, write_content_size=True).compress; out = dst / 'romfs'; num = s.get('number', 148); assert 148 <= num < 256
+    donor = bfres.load(s['donor']); (out / 'Model').mkdir(parents=True); (out / f'Model/{model}.bfres.zs').write_bytes(pack(hat.make(donor, np.load(s['mesh']), png.read(s['texture']), model, s.get('roughness', 255))))
+    comp, fmdb = f'PlayerEquipment{folder}Param', f'Work/Model/Player/{folder}/{model}/output/{model}.fmdb'; gen = 'PlayerEquipment_AutoGen_' + item
+    table, info, param = f'GameParameter/GameParameterTable/{gen}.engine__actor__GameParameterTable', f'Component/ModelInfo/{gen}.engine__component__ModelInfo', f'Parameter/{comp}/{item}.elsa__parameter__{comp}'
+    own = {'HairVisibleType': s.get('hair_of_sportsmates', 'Half')} if cap else {'Category': 'Mouth'}
+    P = {f'Actor/{gen}.engine__actor__ActorParam': {'$parent': 'Work/Actor/PlayerEquipment.engine__actor__ActorParam.gyml', 'Components': {'GameParameterTableRef': f'Work/{table}.gyml', 'ModelInfoRef': f'Work/{info}.gyml'}},
+         info: {'Fmdb': fmdb}, table: {'$parent': 'Work/GameParameter/GameParameterTable/PlayerEquipment.engine__actor__GameParameterTable.gyml', 'Category': 'GameParameterTablePlayerEquipment', 'Components': {comp: f'Work/{param}.gyml'}},
+         param: {**own, 'ID': num, 'IsInDevelopment': True, 'ModelName': fmdb, 'SortID': 2000 + num}, f'Parameter/RewardItemParam/{item}.elsa__parameter__RewardItemParam': {comp: f'Work/{param}.gyml'}}
+    def write(o): x = io.BytesIO(); byml.Writer(o, be=False, version=7).write(x); return x.getvalue()
+    for rel, o in P.items():
+        T = lambda v: {k: byml.Int(x) if type(x) is int else x for k, x in v.items()}
+        q = out / (rel + '.bgyml'); q.parent.mkdir(parents=True, exist_ok=True); b = write(T(o)); q.write_bytes(b)
+        if rel == param:
+            c = write(T({**o, 'ID': 0x11223344})); diff = [i for i in range(len(b)) if b[i] != c[i]]; at = c.find(struct.pack('<I', 0x11223344)); assert len(b) == len(c) and diff[0] >= at and diff[-1] < at + 4 and struct.unpack_from('<I', b, at)[0] == num
+            ini += [('kind', kind), ('item', item), ('outfit_id', num), ('id_file', rel + '.bgyml'), ('id_offset', at)]
+    if cap: ini.append(('hair', 'hat'))
+    elif s.get('flat_nose', True): ini.append(('nose', 'flat'))
+    for suf, size in (('', 256), ('_L', 512)): (out / f'Model/Thumb_PlayerEquipment{folder}_{item}{suf}.bfres.zs').write_bytes(pack(thumbnail(bfres, bfres.load(str(s['donor_thumb']).replace('.bfres.zs', suf + '.bfres.zs')), png.read(s['icon']), size)))
+    sh = '.product.Nin_NX_NVN.sarc.zs'; ini.append(('borrow', f'Model/{model}{sh} < Model/{s.get("shaders", "Ply_Clothes19")}{sh}'))
+    import fit as room; q = np.load(s['mesh']); (dst / 'fit.bin').write_bytes(room.pack(room.limits(q['V'], q['T'])))
+
 def thumbnail(bfres, donor, icon, size):
     k = icon.shape[0] // size; assert icon.shape[0] == icon.shape[1] and icon.shape[0] % size == 0, 'icon: 512 x 512'
     a = icon.astype(float).reshape(size, k, size, k, 4); alpha = a[..., 3:].mean((1, 3)); c = (a[..., :3] * a[..., 3:]).mean((1, 3)) / np.maximum(alpha, 1); c = 255 * (c / 255) ** 1.5
     e = bfres.Bntx(donor).list(); return bfres.Bntx(donor).replace({e[0]['name']: (bfres.BC3, np.round(np.dstack([c, 255 - alpha])).astype(np.uint8), (2, 3, 4, 5))})
 
+def item_icon(folder, picture):                                                # icon.qoi, 127 x 128: the picture on the Custom Items page
+    (Path(folder) / 'icon.qoi').write_bytes(qoi(fit(png.read(picture), 127, 128)))
+
+def racket(dst, s, ini, here):
+    import zstandard; import bfres, racket as rk
+    donor = bfres.load(here / s['donor']); tag = short_name(s['id']); out = dst / 'romfs/Model'; out.mkdir(parents=True); pack = zstandard.ZstdCompressor(level=19, write_content_size=True).compress
+    for key, src, end in (('racket_model', s['racket'], 'R'), ('other_hand_model', s.get('other_hand'), 'L')):
+        if not src: continue
+        d, _ = rk.make(donor, np.load(here / (src + '.npz')), png.read(here / (src + '.png')), 'Itm_E' + tag + end, s.get('roughness', 200)); (out / f'Itm_E{tag}{end}.bfres.zs').write_bytes(pack(d)); ini.append((key, 'Itm_E' + tag + end))
+    ini += [('shader_model', s.get('shaders', 'Ply_Clothes19')), ('kind', 'tennis racket')]
+
+def ball(dst, s, ini, here):
+    import zstandard; import bfres, ball as bl
+    name = 'Itm_E' + short_name(s['id']) + 'B'; d = bl.make(bfres.load(here / s['donor']), np.load(here / (s['ball'] + '.npz')), png.read(here / (s['ball'] + '.png')), name, s.get('roughness', 255))
+    out = dst / 'romfs/Model'; out.mkdir(parents=True); (out / f'{name}.bfres.zs').write_bytes(zstandard.ZstdCompressor(level=19, write_content_size=True).compress(d))
+    ini += [('ball_model', name), ('shader_model', s.get('shaders', 'Ply_Clothes19')), ('kind', 'tennis ball')]
+
 def main(cfg, out):
     cfg = Path(cfg).resolve(); s = json.loads(cfg.read_text(encoding='utf-8')); here = cfg.parent
-    for k in ('outfit', 'patch', 'files', 'card', 'icon'):
+    for k in ('outfit', 'patch', 'files', 'card', 'icon', 'mesh', 'texture', 'donor', 'donor_thumb'):
         if s.get(k): s[k] = here / s[k]; assert s[k].exists(), s[k]
     assert s['category'] in ('game', 'map', 'customization') and all(c in 'abcdefghijklmnopqrstuvwxyz0123456789.-' for c in s['id']) and len(s['id']) < 60, 'id or category'
     dst = Path(out) / s['id']
     if dst.exists(): assert (dst / 'mod.ini').is_file(), f'{dst} is something else'; shutil.rmtree(dst)
-    dst.mkdir(parents=True); kind = 'outfit' if s.get('outfit') else 'patch' if s.get('patch') else 'controls' if s.get('controls') else 'files'
-    ini = [('format', 1), ('id', s['id']), ('name', s['name']), ('author', s['author']), ('version', s['version']), ('category', s['category']), ('type', kind), ('about', s['about'].replace('\n', '|'))]
-    if kind == 'outfit': outfit(s['outfit'], dst, s, ini)
+    dst.mkdir(parents=True); kind = 'racket' if s.get('racket') else 'ball' if s.get('ball') else 'outfit' if s.get('outfit') else 'patch' if s.get('patch') else 'piece' if s.get('piece') else 'controls' if s.get('controls') else 'files'
+    ini = [('format', 2 if kind in ('piece', 'racket', 'ball') else 1), ('id', s['id']), ('name', s['name']), ('author', s['author']), ('version', s['version']), ('category', s['category']), ('type', kind), ('about', s['about'].replace('\n', '|'))]
+    if kind == 'outfit':
+        outfit(s['outfit'], dst, s, ini)
+        if s.get('hood'): ini.append(('hair', 'hat'))                          # a raised hood: a Mii gets its hair for hats
+        if s.get('mesh'):                                                      # what hangs on the head is the hood, and the hair stays inside it
+            import fit as room; q = np.load(s['mesh']); on = (q['W'] * (q['I'] == list(q['bones']).index('Head'))).sum(1) > .5; (dst / 'fit.bin').write_bytes(room.pack(room.limits(q['V'], q['T'][on[q['T']].all(1)])))
+    elif kind == 'piece': piece(s['piece'], dst, s, ini)
+    elif kind == 'racket': racket(dst, s, ini, here)
+    elif kind == 'ball': ball(dst, s, ini, here)
     elif kind == 'patch':
         b = s['patch'].read_bytes(); assert b[:5] in (b'IPS32', b'PATCH'), 'not an IPS patch'; (dst / 'patch').mkdir(); (dst / f'patch/{BUILD}.ips').write_bytes(b)
     elif kind == 'files': shutil.copytree(s['files'], dst / 'romfs')
+    if s.get('icon'): item_icon(dst, s['icon'])
     if s.get('card'): (dst / 'card.qoi').write_bytes(qoi(fit(png.read(s['card']), 268, 306)))
     (dst / 'mod.ini').write_text(''.join(f'{k} = {v}\n' for k, v in ini), encoding='utf-8', newline='\n'); print('packed', dst); return dst
 
 if __name__ == '__main__':
+    if len(sys.argv) == 4 and sys.argv[1] == 'icon': item_icon(sys.argv[2], sys.argv[3]); raise SystemExit
     if len(sys.argv) != 3: raise SystemExit(__doc__)
     main(sys.argv[1], sys.argv[2])
