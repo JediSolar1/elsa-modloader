@@ -32,6 +32,8 @@ elsa_entries:
     b hk_FollowAttach
     b hk_SlideCount
     b hk_Locked
+    b hk_StoredClothes
+    b hk_StoredHats
     .org 0x80
 __mod0:
     .ascii "MOD0"
@@ -128,6 +130,26 @@ CallFindText:
     mov  x0, x1
     mov  x1, x2
     b    orig_FindText
+
+// Before every save of an account the game goes through all items it knows and reads "owned" from the save (CheckSavedOutfitOrders 0x847ee4, pairs 0x8532a4).
+// The save has one long row for all players: 150 outfits of player 1, then 150 of player 2 ... and nothing stops a number that is too high.
+// So outfit 152 of player 1 was read as outfit 2 of player 2, and the game stopped as soon as two accounts played. These two stand in place of
+// the call GameData_GetS32MemberElem(store, out, ref, key, item number - 1): behind the player's own part the answer is "found, not owned" (out is 0 already).
+.macro STORED name, room
+hk_\name:
+    cmp  w4, #\room
+    b.hs 1f
+    adrp x16, g_main
+    ldr  x16, [x16, #:lo12:g_main]
+    mov  w17, #0xc444
+    movk w17, #0x261, lsl #16
+    add  x16, x16, x17
+    br   x16
+1:  mov  w0, #1
+    ret
+.endm
+    STORED StoredClothes, 150
+    STORED StoredHats, 147
 
 .global _init
 .hidden _init
