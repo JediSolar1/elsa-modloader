@@ -87,6 +87,11 @@ bool Qoi(const u8* p, long n, u32* out, int w, int h) {
     return true;
 }
 void DropPictures() { for (auto& s : s_slot) s = {}; }
+static_assert(sizeof s_pic[0] >= kFaces * kFace * kFace * 2);
+u16* FaceRoom(int block, bool& made) {                                  // made: take a place if it has none (then made says if it is new). Otherwise only look
+    u64 key = 0xface0000ull + block; int at = 0; for (int i = 0; i < 10; i++) { if (s_slot[i].key == key) { made = false; s_slot[i].used = ++s_time; return (u16*)s_pic[i]; } if (s_slot[i].used < s_slot[at].used) at = i; }
+    if (!made) return nullptr; s_slot[at] = {key, 0, 0, ++s_time}; return (u16*)s_pic[at];
+}
 const u32* Pixels(const char* path, int w, int h) {
     if (w * h > 268 * 306) return nullptr;
     u64 key = Hash(path); int at = 0; for (int i = 0; i < 10; i++) { if (s_slot[i].key == key) { at = i; goto ready; } if (s_slot[i].used < s_slot[at].used) at = i; }

@@ -1,0 +1,51 @@
+// Own arm movements for two things in two hands, with a made-up body
+#pragma once
+struct HandBody { void** table; std::map<string, int> names; f32 m[64][12]; };
+static void HandTurn(f32* m, const f32* q) { f32 x = q[0], y = q[1], z = q[2], w = q[3]; m[0] = 1 - 2 * (y * y + z * z); m[1] = 2 * (x * y - z * w); m[2] = 2 * (x * z + y * w); m[4] = 2 * (x * y + z * w); m[5] = 1 - 2 * (x * x + z * z); m[6] = 2 * (y * z - x * w); m[8] = 2 * (x * z - y * w); m[9] = 2 * (y * z + x * w); m[10] = 1 - 2 * (x * x + y * y); }
+static f32 HandOff(const f32* a, const f32* b) { f32 d = 0; for (int i = 0; i < 12; i++) if (i % 4 != 3) d = std::max(d, fabsf(a[i] - b[i])); return d; }
+// a replay: the game places the first racket bone only
+struct ReplayModel { void** table; const char* name; std::map<string, int> bones; f32 local[8][12], world[8][12]; }; static ReplayModel* h_racket; static f32 h_recorded[12];
+static void HandReplay(u8*) { memcpy(h_racket->world[0], h_recorded, 48); }
+static void TestReplay(const Mod& m) {
+    static void* t[0x20]; t[0x28 / 8] = (void*)+[](ReplayModel* b) { return b->name; }; t[0x40 / 8] = (void*)+[](ReplayModel* b, const char** n) { auto i = b->bones.find(*n); return i == b->bones.end() ? -1 : i->second; };
+    t[0x68 / 8] = (void*)+[](ReplayModel* b, f32* o, f32* s, s32 i) { memcpy(o, b->local[i], 48); s[0] = s[1] = s[2] = 1; }; t[0x70 / 8] = (void*)+[](ReplayModel* b, const f32* o, s32 i) { memcpy(b->world[i], o, 48); }; t[0x78 / 8] = (void*)+[](ReplayModel* b, f32* o, s32 i) { memcpy(o, b->world[i], 48); };
+    static ReplayModel body, racket, other; body.name = "Body"; racket.name = m.racket[0]; other.name = m.racket[1]; body.bones = {{"ItemPoint_L", 1}, {"ItemPoint_R", 2}}; racket.bones = other.bones = {{"zkl_Root", 1}, {"zpine_1", 3}, {"zpine_2", 4}};
+    auto turn = [](f32* o, f32 a, f32 x, f32 y, f32 z) { f32 c = cosf(a), s = sinf(a); f32 v[12] = {c, -s, 0, x, s, c, 0, y, 0, 0, 1, z}; memcpy(o, v, 48); };
+    for (auto* x : {&body, &racket, &other}) { x->table = t; for (int i = 0; i < 8; i++) { turn(x->local[i], i == 0 ? 0.f : .3f * i, i == 0 ? 0.f : .1f * i, .2f, -.1f * i); turn(x->world[i], 9, 9, 9, 9); } } turn(racket.local[0], 0, 0, 0, 0); turn(other.local[0], 0, 0, 0, 0);
+    turn(body.world[1], .5f, 1, 2, 3); turn(body.world[2], -.5f, 4, 5, 6); turn(h_recorded, .8f, -1, -2, -3); h_racket = &racket;
+    static void *e0[] = {&body}, *e1[] = {&racket}, *e2[] = {&other}, **entry[] = {e0, e1, e2}; static struct { u8 b[0x18]; s32 n, p; void*** e; } unit; unit.n = 3; unit.e = entry; static void* pt[0x40]; pt[0xc8 / 8] = (void*)+[](void** p) { return p[1]; }; static void* comp[2] = {pt, &unit}; static void* parts[2] = {nullptr, comp};
+    static u8 actor[0x800], rep[0x200]; *(void***)(actor + 0x200) = parts; *(u8**)(rep + 0x180) = actor; *(s32*)(rep + 0x1f0) = 5; auto play = [&] { Slot<void (*)(u8*)>(0x3542710)(rep); };
+    auto right = [&](ReplayModel& x, const f32* first) { f32 a = atan2f(first[4], first[0]), p[3] = {first[3], first[7], first[11]}; bool ok = true; for (int i : {0, 1, 3, 4}) { f32 c = cosf(a), s = sinf(a), *l = x.local[i]; p[0] += c * l[3] - s * l[7]; p[1] += s * l[3] + c * l[7]; p[2] += l[11]; if (i) a += .3f * i; f32 w[12]; turn(w, a, p[0], p[1], p[2]); for (int k = 0; k < 12; k++) ok &= fabsf(w[k] - x.world[i][k]) < 1e-4f; } return ok; };
+    play(); CHECK(right(racket, h_recorded) && right(other, body.world[1]) && racket.world[2][3] == 9); *(s32*)(actor + 0x688) = 1; play(); CHECK(right(other, body.world[2])); *(s32*)(actor + 0x688) = 0;
+    racket.name = "Itm_Stock"; for (auto& w : racket.world) turn(w, 9, 9, 9, 9); play(); CHECK(racket.world[4][3] == 9); racket.name = m.racket[0]; *(s32*)(rep + 0x1f0) = 0; play(); CHECK(racket.world[4][3] == 9); *(s32*)(rep + 0x1f0) = 5; unit.n = 1; play(); parts[1] = nullptr; play(); CHECK(racket.world[4][3] == 9);
+}
+static int h_after; static void HandAfter(u8*, f32) { h_after++; } static void BeforeHands() { At<void*>(0x353f228) = (void*)HandAfter; At<void*>(0x3542710) = (void*)HandReplay; }
+static void TestHands(const Mod& m) {
+    const u8* moves = LoadMoves(m); CHECK(moves); if (!moves) return; string file = All(SdDir + "/elsa/mods/" + m.folder + "/moves.bin"); std::map<string, const f32*> key; std::map<string, int> keys;      // name -> first key
+    { const char* p = file.data() + 8; for (u32 i = *(u32*)(file.data() + 4); i; i--) { key[p] = (f32*)(p + 36); keys[p] = *(int*)(p + 32); p += 36 + keys[p] * 164; } CHECK(p == file.data() + file.size()); }
+    static HandBody body; static void* table[0x20]; body.table = table; table[0x40 / 8] = (void*)+[](HandBody* b, const char** n) { auto i = b->names.find(*n); return i == b->names.end() ? -1 : i->second; };
+    table[0x68 / 8] = (void*)+[](HandBody* b, f32* out, f32* s, s32 i) { memcpy(out, b->m[i], 48); s[0] = s[1] = s[2] = 1; }; table[0x58 / 8] = (void*)+[](HandBody* b, const f32* in, s32 i) { memcpy(b->m[i], in, 48); };
+    const char* arm[] = {"Clavicle", "Arm_1", "Arm_2", "Wrist"}; int n = 0; for (string s : {"_L", "_R"}) { for (auto a : arm) body.names[a + s] = n++; for (char f = 'A'; f < 'F'; f++) for (int j = 1; j < 4; j++) body.names[string("Finger_") + f + "_" + char('0' + j) + s] = n++; body.names["Leg_1" + s] = n++; }
+    static f32 game[64][12]; srand(5); for (int i = 0; i < n; i++) { f32 q[4], l = 0; for (f32& x : q) { x = rand() % 200 - 99.5f; l += x * x; } for (f32& x : q) x /= sqrtf(l); HandTurn(game[i], q); for (int r = 0; r < 3; r++) game[i][r * 4 + 3] = i + r * .1f; }
+    static u8 actor[0x800], comp[0x40], player[0x40], set[0x140], slot[0x300], move[0x200], target[0x20]; static u8 *comps[9], *entry[2] = {slot}; comps[8] = comp; *(u8***)(actor + 0x200) = comps; *(u32*)(actor + 0x1f8) = 9; *(u8**)(comp + 0x18) = player; *(u8**)(player + 0x18) = set; *(s32*)(set + 0x18) = 1; *(u8***)(set + 0x20) = entry; *(f32*)(slot + 0xd4) = 1;
+    static u8* parts[2] = {nullptr, move}; static struct { u32 n, p; u8** at; } list[2] = {{2, 0, parts}, {2, 0, parts}}; static s32 which[2] = {0, 1}; *(u32*)(actor + 0x500) = *(u32*)(actor + 0x510) = 2; *(void**)(actor + 0x508) = list; *(void**)(actor + 0x518) = which; *(u8**)(move + 0x138) = target;
+    auto bone = [&](string s) { return body.names[s]; }; auto play = [&](const char* s) { *(const char**)(slot + 0x10) = s; }; auto step = [&](int k = 1, bool anim = true) { while (k--) { if (anim) memcpy(body.m, game, sizeof game); Slot<void (*)(u8*, f32)>(0x353f228)(actor, 1); } };
+    auto off = [&](const f32* k, int who, bool left) { f32 worst = 0, t[12]; for (int i = 0; i < 4; i++) { HandTurn(t, k + 1 + (who * 5 + (i ? i + 1 : left ? 0 : 1)) * 4); worst = std::max(worst, HandOff(t, body.m[bone(string(arm[i]) + (left ? "_L" : "_R"))])); } return worst; };
+    auto stock = [&](bool left) { f32 worst = 0; for (auto a : arm) { int i = bone(string(a) + (left ? "_L" : "_R")); worst = std::max(worst, HandOff(game[i], body.m[i])); } return worst; };
+    auto fingers = [&](const char* to, const char* from) { f32 worst = 0; for (char f = 'A'; f < 'F'; f++) for (int j = 1; j < 4; j++) { string s = string("Finger_") + f + "_" + char('0' + j); worst = std::max(worst, HandOff(body.m[bone(s + to)], game[bone(s + from)])); } return worst; };
+    play("Wait"); step(); CHECK(!memcmp(body.m, game, sizeof game) && h_after == 1);                 // a player without these movements is left alone
+    HandsStart(actor, &body, moves); step(); CHECK(off(key["Wait"], 0, false) < .05f && off(key["Wait"], 1, true) < .05f && fingers("_L", "_R") < 1e-3f && fingers("_R", "_R") < 1e-3f);
+    for (int i = 0; i < n; i++) for (int r = 0; r < 3; r++) CHECK(body.m[i][r * 4 + 3] == game[i][r * 4 + 3]); CHECK(!memcmp(body.m[bone("Leg_1_L")], game[bone("Leg_1_L")], 48));
+    step(95); CHECK(off(key["Wait"], 0, false) < 1e-3f);                                               // the loop closes
+    f32 held[64][12]; *(f32*)(slot + 0xd4) = 0; step(); memcpy(held, body.m, sizeof held); step(20); CHECK(!memcmp(held, body.m, sizeof held)); *(f32*)(slot + 0xd4) = 1;      // hit stop
+    { static u8 was[64][12 * 4]; memcpy(was, body.m, sizeof was); play("Swing"); f32 before[64][12]; memcpy(before, body.m, sizeof before); step(); CHECK(HandOff(before[bone("Arm_1_R")], body.m[bone("Arm_1_R")]) < 1.2f); }
+    step(3); CHECK(stock(false) < 1e-3f && stock(true) > .01f && fingers("_L", "_R") < 1e-3f); step(80); CHECK(stock(false) < 1e-3f && off(key["Swing"] + 41 * (keys["Swing"] - 1), 1, true) < 1e-3f);      // the racket arm is the game's again after 4 frames
+    play("Wait"); step(60); *(s32*)(target + 0x10) = 1; play("Swing"); step(9); CHECK(off(key["SwingBack"] + 41, 1, true) < 1e-3f); *(s32*)(target + 0x10) = 0;
+    play("ServeWait"); step(8); CHECK(stock(false) < 1e-3f && stock(true) < 1e-3f && fingers("_L", "_R") < 1e-3f); play("ResultDemoWin"); step(12); CHECK(!memcmp(body.m[bone("Leg_1_R")], game[bone("Leg_1_R")], 48) && stock(false) < 1e-3f && stock(true) < 1e-3f && fingers("_L", "_L") < 1e-3f);
+    play("Win"); step(30); for (int i = 0; i < 5; i++) step(1, false); play("Bowling"); step(12, false); CHECK(stock(false) < 1e-3f && stock(true) < 1e-3f && fingers("_L", "_L") < 1e-3f);      // frames without animation: nothing adds up
+    auto leg = [&](const char* s, f32 front) { f32* q = game[bone(string("Leg_1") + s)]; q[4] = front; }; play("Move"); leg("_L", -.5f); leg("_R", -.5f); step(40); CHECK(off(key["Move"], 0, false) < 1e-3f); leg("_L", .5f); leg("_R", .5f); step(40); CHECK(off(key["Move"] + 41, 0, false) < 1e-3f && off(key["Move"] + 41, 1, true) < 1e-3f);
+    *(s32*)(actor + 0x688) = 1; HandsStart(actor, &body, moves); play("Lose"); step(); CHECK(off(key["Lose"], 0, true) < .05f && off(key["Lose"], 1, false) < .05f && fingers("_R", "_L") < 1e-3f); *(s32*)(actor + 0x688) = 0;
+    At<u32>(0x370e270) = 1; step(); CHECK(!memcmp(body.m, game, sizeof game)); At<u32>(0x370e270) = 0; body.names.erase("Wrist_L"); HandsStart(actor, &body, moves); step(); CHECK(!memcmp(body.m, game, sizeof game));
+    *(const char**)(slot + 0x10) = nullptr; HandsStart(actor, nullptr, nullptr); step(); for (int i = 0; i < 30; i++) HandsStart(actor + i, &body, moves);
+    printf("arm movements: %d checked\n", (int)key.size());
+}

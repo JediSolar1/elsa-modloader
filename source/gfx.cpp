@@ -2,23 +2,24 @@
 #include "ui.hpp"
 #include <arm_neon.h>
 static void* (*s_get)(void*, const char*); static void* s_device; static void* s_tex[8]; static int s_texCount, s_failed;
-alignas(0x1000) static u8 s_frame[1920 * 1080 * 4], s_cmdMem[4][0x10000]; static u32 s_canvas[kW * kH];
-struct Obj { alignas(16) u8 b[0x200]; }; static Obj s_pool, s_cmdPool, s_builder, s_cmd[4]; alignas(16) static u8 s_control[4][0x4000];
+alignas(0x1000) static u8 s_frame[1920 * 1080 * 4], s_cmdMem[5][0x10000], s_shot[256 * 256 * 4]; static u32 s_canvas[kW * kH];
+struct Obj { alignas(16) u8 b[0x200]; }; static Obj s_pool, s_cmdPool, s_shotPool, s_builder, s_cmd[5]; alignas(16) static u8 s_control[5][0x4000];      // the fifth is for the pictures of Miis
 static bool s_made; static int s_turn; static u64 s_address;
 static void (*o_present)(void*, void*, int); static void (*o_setTextures)(void*, int, void* const*);
 template <class T> static T Get(const char* n) { return (T)s_get(s_device, n); }
 #define NVN(ret, name, ...) static ret (*p_##name)(__VA_ARGS__)
 NVN(void, PoolSetDefaults, void*); NVN(void, PoolSetDevice, void*, void*); NVN(void, PoolSetFlags, void*, int); NVN(void, PoolSetStorage, void*, void*, size_t); NVN(u8, PoolInit, void*, const void*); NVN(u64, PoolAddress, const void*); NVN(void, PoolFlush, const void*, long, size_t);
 NVN(u8, CmdInit, void*, void*); NVN(void, CmdMemory, void*, const void*, long, size_t); NVN(void, CmdControl, void*, void*, size_t); NVN(void, CmdBegin, void*); NVN(u64, CmdEnd, void*); NVN(void, CmdBarrier, void*, int); NVN(void, CmdRow, void*, long); NVN(long, CmdGetRow, const void*);
-struct Region { int x, y, z, w, h, d; }; NVN(void, CmdCopy, void*, u64, const void*, const void*, const Region*, int); NVN(void, Submit, void*, int, const u64*); NVN(int, TexWidth, const void*); NVN(int, TexHeight, const void*); NVN(int, TexFormat, const void*); struct Rect { int x, y, w, h; }; NVN(void, WindowCrop, const void*, Rect*);
+struct Region { int x, y, z, w, h, d; }; NVN(void, CmdCopy, void*, u64, const void*, const void*, const Region*, int); NVN(void, CmdFetch, void*, const void*, const void*, const Region*, u64, int); NVN(void, PoolRefresh, const void*, long, size_t); NVN(void, Submit, void*, int, const u64*); NVN(int, TexWidth, const void*); NVN(int, TexHeight, const void*); NVN(int, TexFormat, const void*); struct Rect { int x, y, w, h; }; NVN(void, WindowCrop, const void*, Rect*);
 static bool MakePool(Obj& pool, void* mem, size_t size, int flags) { p_PoolSetDefaults(&s_builder); p_PoolSetDevice(&s_builder, s_device); p_PoolSetFlags(&s_builder, flags); p_PoolSetStorage(&s_builder, mem, size); return p_PoolInit(&pool, &s_builder); }
 static bool Make() {
     if (s_made) return true; if (s_failed) return false; s_failed = 1;
 #define G(v, n) if (!(p_##v = Get<decltype(p_##v)>("nvn" n))) { Log("missing nvn" n); return false; }
     G(PoolSetDefaults, "MemoryPoolBuilderSetDefaults") G(PoolSetDevice, "MemoryPoolBuilderSetDevice") G(PoolSetFlags, "MemoryPoolBuilderSetFlags") G(PoolSetStorage, "MemoryPoolBuilderSetStorage") G(PoolInit, "MemoryPoolInitialize") G(PoolAddress, "MemoryPoolGetBufferAddress") G(PoolFlush, "MemoryPoolFlushMappedRange")
     G(CmdInit, "CommandBufferInitialize") G(CmdMemory, "CommandBufferAddCommandMemory") G(CmdControl, "CommandBufferAddControlMemory") G(CmdBegin, "CommandBufferBeginRecording") G(CmdEnd, "CommandBufferEndRecording") G(CmdBarrier, "CommandBufferBarrier") G(CmdRow, "CommandBufferSetCopyRowStride") G(CmdGetRow, "CommandBufferGetCopyRowStride")
-    G(CmdCopy, "CommandBufferCopyBufferToTexture") G(Submit, "QueueSubmitCommands") G(TexWidth, "TextureGetWidth") G(TexHeight, "TextureGetHeight") G(TexFormat, "TextureGetFormat") G(WindowCrop, "WindowGetCrop")
+    G(CmdCopy, "CommandBufferCopyBufferToTexture") G(CmdFetch, "CommandBufferCopyTextureToBuffer") G(PoolRefresh, "MemoryPoolInvalidateMappedRange") G(Submit, "QueueSubmitCommands") G(TexWidth, "TextureGetWidth") G(TexHeight, "TextureGetHeight") G(TexFormat, "TextureGetFormat") G(WindowCrop, "WindowGetCrop")
     if (!MakePool(s_pool, s_frame, (sizeof s_frame + 0xfff) & ~0xfffull, 4 | 0x10)) { Log("nvn: no picture memory"); return false; }
+    if (!MakePool(s_shotPool, s_shot, sizeof s_shot, 4 | 0x10)) { Log("nvn: no memory for faces"); return false; }
     if (!MakePool(s_cmdPool, s_cmdMem, sizeof s_cmdMem, 2 | 0x20)) { Log("nvn: no command memory"); return false; }
     for (auto& c : s_cmd) if (!p_CmdInit(&c, s_device)) { Log("nvn: no command buffer"); return false; }
     s_address = p_PoolAddress(&s_pool); s_made = true; Log("menu graphics ready, screen format", "", p_TexFormat(s_tex[0])); return true;
@@ -66,7 +67,16 @@ static void Fade(int w, int h, int light) {
         }
     }
 }
+// Reads one picture of a Mii that the game has already drawn. The graphics chip copies it, and three frames later it is certainly there.
+static void FetchFace(void* queue) {
+    static int wait, w, h; if (wait) { if (--wait) return; p_PoolRefresh(&s_shotPool, 0, sizeof s_shot); FaceTake((const u32*)s_shot, w, h); return; }
+    void* t = FaceTexture(); if (!t || !Make()) return; w = p_TexWidth(t); h = p_TexHeight(t); static bool told; if (!told) { told = true; Log("picture of a Mii: width", "", w); Log("picture of a Mii: format", "", p_TexFormat(t)); }
+    if (w < kFace || h < kFace || w > 256 || h > 256) { FaceTake(nullptr, w, h); return; }
+    void* c = &s_cmd[4]; Region r = {0, 0, 0, w, h, 1}; p_CmdMemory(c, &s_cmdPool, 4 * sizeof s_cmdMem[0], sizeof s_cmdMem[0]); p_CmdControl(c, s_control[4], sizeof s_control[0]); p_CmdBegin(c);
+    p_CmdBarrier(c, 1 | 0x10); p_CmdRow(c, w * 4); p_CmdFetch(c, t, nullptr, &r, p_PoolAddress(&s_shotPool), 0); p_CmdBarrier(c, 1 | 0x10); u64 handle = p_CmdEnd(c); p_Submit(queue, 1, &handle); wait = 4;
+}
 static void My_Present(void* queue, void* window, int index) {
+    g_presents++; FetchFace(queue);
     if (MenuVisible() && index >= 0 && index < s_texCount && s_tex[index] && Make()) {
         void* t = s_tex[index]; int w = p_TexWidth(t), h = p_TexHeight(t); static int lw, lh;
         Rect v = {0, 0, 0, 0}; p_WindowCrop(window, &v);                // handheld: the game keeps a 1920 x 1080 picture and shows 1280 x 720 of it
@@ -96,15 +106,16 @@ static void My_Present(void* queue, void* window, int index) {
             u64 handle = p_CmdEnd(c); p_Submit(queue, 1, &handle);
         }
     }
-    else if (CourtCount() && index >= 0 && index < s_texCount && s_tex[index] && Make()) {       // the small picture in the row "Map Selector"
+    else if ((CourtCount() || ChipsOpen()) && index >= 0 && index < s_texCount && s_tex[index] && Make()) {      // Match Settings: the small picture in the row "Map Selector" and the buttons beside OK
         void* t = s_tex[index]; int w = p_TexWidth(t), h = p_TexHeight(t); Rect v = {0, 0, 0, 0}; p_WindowCrop(window, &v);
         if (v.w > 0 && v.h > 0 && v.x >= 0 && v.y >= 0 && v.x + v.w <= w && v.y + v.h <= h) { w = v.w; h = v.h; } else v.x = v.y = 0;
-        static ThumbLine line[kThumbLines]; bool fresh = false; int n = w <= 1920 && h <= 1080 ? CourtThumb((u32*)s_frame, w, h, line, fresh) : 0;
-        if (n) {
-            if (fresh) p_PoolFlush(&s_pool, 0, 4 * 0x20000);
-            int k = s_turn = (s_turn + 1) % 4; void* c = &s_cmd[k]; p_CmdMemory(c, &s_cmdPool, k * sizeof s_cmdMem[0], sizeof s_cmdMem[0]); p_CmdControl(c, s_control[k], sizeof s_control[0]); p_CmdBegin(c); p_CmdBarrier(c, 1 | 0x10); p_CmdRow(c, 1024);
-            for (int i = 0; i < n; i++) { Region r = {v.x + line[i].x, v.y + line[i].y, 0, line[i].w, line[i].h, 1}; p_CmdCopy(c, s_address + line[i].at, t, nullptr, &r, 0); }
-            p_CmdBarrier(c, 1 | 0x10); static bool told; if (!told) { told = true; if (auto used = Get<size_t (*)(const void*)>("nvnCommandBufferGetCommandMemoryUsed")) Log("Map Selector: parts of the small picture", "", n), Log("command memory used, of 16384", "", (long)used(c)); }
+        static ThumbLine line[3][kThumbLines]; static ItemsArea area[2]; bool fresh = false; int n[3] = {}; if (w <= 1920 && h <= 1080) {
+            if (CourtCount()) n[0] = CourtThumb((u32*)s_frame, w, h, line[0], fresh); if (n[0] && fresh) p_PoolFlush(&s_pool, 0, 4 * 0x20000);
+            for (int s = 0; s < 2; s++) { fresh = false; n[1 + s] = ChipParts(s, s_canvas, w, h, line[1 + s], fresh, area[s]); if (n[1 + s] && fresh) { StretchPart(area[s], w, h); p_PoolFlush(&s_pool, area[s].at * 4l, (size_t)area[s].w * area[s].h * 4); } } }
+        if (n[0] + n[1] + n[2]) {
+            int k = s_turn = (s_turn + 1) % 4; void* c = &s_cmd[k]; p_CmdMemory(c, &s_cmdPool, k * sizeof s_cmdMem[0], sizeof s_cmdMem[0]); p_CmdControl(c, s_control[k], sizeof s_control[0]); p_CmdBegin(c); p_CmdBarrier(c, 1 | 0x10);
+            for (int s = 0; s < 3; s++) if (n[s]) { p_CmdRow(c, s ? area[s - 1].w * 4 : 1024); for (int i = 0; i < n[s]; i++) { auto& l = line[s][i]; Region r = {v.x + l.x, v.y + l.y, 0, l.w, l.h, 1}; p_CmdCopy(c, s_address + l.at, t, nullptr, &r, 0); } }
+            p_CmdBarrier(c, 1 | 0x10); static bool told; if (!told) { told = true; if (auto used = Get<size_t (*)(const void*)>("nvnCommandBufferGetCommandMemoryUsed")) Log("Match Settings: parts drawn by ELSA", "", n[0] + n[1] + n[2]), Log("command memory used, of 65536", "", (long)used(c)); }
             u64 handle = p_CmdEnd(c); p_Submit(queue, 1, &handle);
         }
     }

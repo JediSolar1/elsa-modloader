@@ -31,6 +31,7 @@ An outfit with a raised hood gets `"hood": true`. In `mod.ini` the results are `
 |---|---|
 | The check of a look refuses hats and masks on a Mii (`0xc3a4d8`) | shows the check a copy without the added pieces |
 | A hat hangs on the hair item, a mask on the head item. A Mii has no hair item, so a hat would never appear | hangs added pieces on the player (`0xbe37a4`). The model's bone is called `Follow_Head`, and the game moves such bones with the player's head |
+| A replay keeps only the first 24 bones of a hat or mask, and `Follow_Head` is a later one, so the piece would float above the head | records the place of the head bone as that of bone 23 and puts it back while the replay plays (`Replay` in `hats.cpp`). So nothing of your model may hang on the bones 20 to 23; `tools/hat.py` hangs everything on the head |
 | Some of the hair for hats still sticks out, and noses reach through a mask | moves those points inside the piece, see "Hair under the piece" |
 | Hair comes through the hat | builds every Mii head with its hair for hats and its flat nose too (`0x272c240`: 9 becomes 0x1b, which costs some memory for every Mii), then switches when a piece is worn |
 | Confirming a piece that is not in the saved lists stops the game (`0x845424`, `0x845744`) | does not use the game's "confirm" for added pieces, and lets the lists skip their numbers |

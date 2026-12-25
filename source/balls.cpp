@@ -76,4 +76,8 @@ static void Draw(u8* actor) {
 }
 static void (*s_late)(u8*, void*);
 static void My_Late(u8* actor, void* step) { s_late(actor, step); if (s_ballCount && g_ready && !Online()) Draw(actor); }      // last step of the ball in a frame: its place is final
-void HookBalls() { s_late = At<decltype(s_late)>(0x353ebe8); At<decltype(s_late)>(0x353ebe8) = My_Late; }
+// The game rings a flying ball with its effect Pg_Outline, a disc a little larger than the normal ball. The ball's effect part (0x1723140) starts it while its
+// byte +0x99 is set. Cleared before that, the disc never starts for a ball with "outline = no"; the next hit sets the byte again.
+static void (*s_effects)(u8*, void*);
+static void My_Effects(u8* part, void* step) { if (s_now && s_now->mod->noOutline && g_ready && !Online()) part[0x99] = 0; s_effects(part, step); }
+void HookBalls() { s_effects = At<decltype(s_effects)>(0x35401c0); At<decltype(s_effects)>(0x35401c0) = My_Effects; s_late = At<decltype(s_late)>(0x353ebe8); At<decltype(s_late)>(0x353ebe8) = My_Late; }

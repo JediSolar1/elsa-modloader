@@ -9,7 +9,30 @@ static u8 h_equip[0x900], h_actor[0x400], h_comp[0x40], h_unit[0x40], h_head[0x4
 struct FakeActorLink { u8* actor; u8 counted; u64 pad; }; static FakeActorLink FakeLink(u8* link) { if (link == h_equip + 0x40) return {nullptr, 0}; CHECK(link == h_equip + 0xe8); ++*(s32*)(h_actor + 0x1b0); return {h_actor, 1}; }
 static void FakeEquipUpdate(u8* e, void* a, void* b, void* c) { h_updates++; CHECK(a == (void*)1 && b == (void*)2 && c == (void*)3); if (h_swap) { memcpy(e + 0x5d8, e + 0x64c, 0x74); if (!e[0x5dc]) *(u32*)(e + 0x8d0) = 0; h_swap = false; } }
 static void FakeHairNose(u8* h, s32 hair, s32 nose) { h_sets++; *(s32*)(h + 0x314) = hair; *(s32*)(h + 0x318) = nose; } static void FakeSendHair(u8* e, s32 part) { CHECK(part == 77); h_hair++; h_type = *(u32*)(e + 0x8d0); } static void FakeForEach(u8* e, s32 cat, void** call) { CHECK(e == h_equip && cat == 3); (*(void (**)(void*, s32))*call)(call, 77); }
-static void PutFakeEquip() { At<void*>(0x34e46c8) = (void*)FakeEquipUpdate; }
+// a replay as the game does it: the first 24 bones are kept, two frames are mixed, Follow_ bones stand still while it plays
+struct PieceModel { void** table; f32 world[91][12]; }; static f32 h_place[12]; static int h_mode, h_at; static u8 h_part[0x600];      // mode: 0 nothing, 1 records, 2 plays
+struct PieceFrame { f32 bone[24][12]; s32 count; u8 rest[0x18]; };
+static void FakePose(u8* callback, u8* unit) {
+    u8* p = callback - 0x40; CHECK(p == h_part); auto* m = (PieceModel*)**(u8***)*(u8**)(unit + 0x20); auto* f = **(u8***)(p + 0x450); s32 bone = *(s16*)(f + 0x62); for (int i = 0; i < 91; i++) for (int k = 0; k < 12; k++) m->world[i][k] = 1000.f + i;      // the resting pose
+    if (h_mode != 2) memcpy(m->world[bone], h_place, 48); auto* ring = *(PieceFrame**)(p + 0x4b8); s32 room = *(s32*)(p + 0x4c0), &first = *(s32*)(p + 0x4c4), &count = *(s32*)(p + 0x4c8);
+    if (h_mode == 1) { if (count == room) { first = (first + 1) % room; count--; } auto& n = ring[(first + count++) % room]; memset(&n, 0, sizeof n); n.count = 24; memcpy(n.bone, m->world, sizeof n.bone); }
+    if (h_mode == 2 && count > h_at + 1) { auto &a = ring[(first + h_at) % room], &b = ring[(first + h_at + 1) % room]; for (int i = 0; i < 24; i++) for (int k = 0; k < 12; k++) m->world[i][k] = (a.bone[i][k] + b.bone[i][k]) / 2; }
+}
+static void Jump(u32 at, void* to);
+static void TestHatReplay() {
+    static void* rt[0x20]; rt[0xd8 / 8] = (void*)+[](void*) { return h_mode == 2; }; rt[0xd0 / 8] = (void*)+[](void*) { return h_mode == 1; }; static void* replay[1] = {rt}; static bool gone; gone = false; Jump(0xbe07e8, (void*)+[](u8* p) -> void* { CHECK(p == h_part); return gone ? nullptr : replay; });
+    static void* mt[0x20]; mt[0x70 / 8] = (void*)+[](PieceModel* m, const f32* f, s32 i) { memcpy(m->world[i], f, 48); }; mt[0x78 / 8] = (void*)+[](PieceModel* m, f32* f, s32 i) { memcpy(f, m->world[i], 48); };
+    static PieceModel model; model.table = mt; static void* entry[1] = {&model}; static void** entries[1] = {entry}; static u8 unit[0x280]; *(s32*)(unit + 0x18) = 1; *(void**)(unit + 0x20) = entries; static u8 follow[0x68]; static u8* list[1] = {follow}; static PieceFrame ring[9];      // one more than the game may use
+    auto step = [&](f32 v) { for (int k = 0; k < 12; k++) h_place[k] = v + k; Slot<void (*)(u8*, u8*)>(0x34e4368)(h_part + 0x40, unit); }; auto at = [&](int bone) { return model.world[bone][0]; };
+    auto begin = [&](u8 category, int bone) { memset(h_part, 0, sizeof h_part); memset(ring, 0x55, sizeof ring); h_part[0x3f0] = category; h_part[0x4e4] = 1; *(s32*)(h_part + 0x448) = 1; *(u8***)(h_part + 0x450) = list; *(s16*)(follow + 0x60) = 0; *(s16*)(follow + 0x62) = (s16)bone; *(void**)(h_part + 0x4b8) = ring; *(s32*)(h_part + 0x4c0) = 8; h_mode = 1; };
+    auto whole = [&] { u8* p = (u8*)&ring[8]; for (size_t i = 0; i < sizeof ring[8]; i++) if (p[i] != 0x55) return false; return true; };
+    for (u8 category : {4, 5, 6, 7, 8}) { begin(category, 67); for (int i = 0; i < 21; i++) { step(i * 10.f); CHECK(at(67) == i * 10.f && at(23) == 1023); } h_mode = 2;      // recording does not change the picture; the ring went round more than twice
+        for (h_at = 0; h_at < 7; h_at++) { step(-5); CHECK(at(67) == (13 + h_at) * 10.f + 5); for (int k = 0; k < 12; k++) CHECK(model.world[67][k] == at(67) + k); CHECK(at(0) == 1000 && at(22) == 1022 && at(24) == 1024 && at(66) == 1066); } CHECK(whole()); h_mode = 0; step(3); CHECK(at(67) == 3 && at(23) == 1023); }
+    auto rest = [&] { h_mode = 1; for (int i = 0; i < 3; i++) step(i); CHECK(((f32*)ring)[23 * 12] != 0 && ring[1].bone[23][0] == 1023); h_mode = 2; h_at = 0; step(9); }; begin(4, 11); rest(); CHECK(at(11) == .5f && at(23) == 1023);      // a piece whose bone is recorded anyway is left alone
+    begin(2, 67); rest(); begin(4, 67); At<u32>(0x370e270) = 1; rest(); At<u32>(0x370e270) = 0; begin(4, 67); gone = true; rest(); gone = false; begin(4, 67); h_part[0x4e4] = 0; rest(); begin(4, 67); *(s16*)(follow + 0x60) = 1; rest();
+    begin(4, 67); *(void**)(h_part + 0x4b8) = nullptr; h_mode = 0; step(1); h_mode = 2; step(1); h_mode = 0; printf("hats and masks in replays: checked\n");
+}
+static void PutFakeEquip() { At<void*>(0x34e46c8) = (void*)FakeEquipUpdate; At<void*>(0x34e4368) = (void*)FakePose; }
 extern "C" void hk_LoadShape(u8*, void*, void*, u8*, s32, s32, const f32*, const void*, const void*, bool, void*);
 static u8 h_mii[0x100], h_model[0x4900]; static std::map<u8*, std::vector<u16>> h_points; static int h_flushes; static size_t h_count;
 static void FakeLoadShape(u8* shape, void*, void*, u8*, s32 kind, s32, const f32*, const void*, const void*, bool, void*) {      // points on balls of all sizes around the head
@@ -18,6 +41,7 @@ static void FakeLoadShape(u8* shape, void*, void*, u8*, s32 kind, s32, const f32
 }
 static void* FakeMap(u8* shape) { CHECK(h_points.count(shape)); return h_points[shape].data(); } static void FakeFlush(u8* shape, u64 n) { CHECK(n == h_points[shape].size() * 2); h_flushes++; }
 static void TestHats() {
+    TestHatReplay();
     Mod *hat = nullptr, *mask = nullptr, *hood = nullptr, *plain = nullptr; for (int i = 0; i < g_modCount; i++) { Mod& m = g_mods[i]; if (!m.active) continue; if (m.type == Piece) (m.part == 4 ? hat : mask) = &m; else if (m.type == Outfit) (m.hatHair ? hood : plain) = &m; }
     if (!hat || !mask || !hood || !plain) { printf("no hat, mask, hood and outfit: hats not checked\n"); return; }
     printf("hat %d, mask %d, hood %d, outfit %d\n", hat->number, mask->number, hood->number, plain->number); std::map<int, int> seen; for (auto* m : {hat, mask, hood, plain}) CHECK(m->number >= 148 && !seen[m->number]++);

@@ -19,4 +19,6 @@ bool Picture(const char* path, int x, int y, int w, int h, u32 fade, int inset, 
 void DropPictures();
 const u32* Pixels(const char* path, int w, int h);                       // the picture from the memory of the cards, at most 268 x 306 pixels in all
 bool Qoi(const u8* file, long size, u32* out, int w, int h); f32 Root(f32 v); void Dot(int x, int y, u32 c, u32 a);
-u32 Blend(u32 a, u32 b, f32 t); void Stroke(f32 x0, f32 y0, f32 x1, f32 y1, f32 r, u32 c); void Chevron(f32 x, f32 y, f32 z, bool left);      // courts.cpp
+constexpr int kFace = 128, kFaces = 10; u16* FaceRoom(int block, bool& made);      // room for ten face pictures of 128 x 128 in the memory of the cards; other pages may take it away again
+void* FaceTexture(); void FaceTake(const u32* px, int w, int h);                       // cpus.cpp: the game's picture of a Mii that gfx.cpp should fetch, and what it got
+u32 Blend(u32 a, u32 b, f32 t); void Stroke(f32 x0, f32 y0, f32 x1, f32 y1, f32 r, u32 c); void Chevron(f32 x, f32 y, f32 z, bool left); void Title(int cx, int y, const char* t); int Hint(int right, int on, const char* t); void Shade(int y0, int y1, int top, int bottom);      // courts.cpp

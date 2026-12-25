@@ -2,11 +2,12 @@
 
 A mod loader with an in-game menu for **Nintendo Switch Sports 1.5.0** on a Switch with Atmosphère.
 
-**Status:** early version. Seen working on a real Switch, all with the Guest player on the TV: the menu, the title screen, the store with an update, turning mods on and off, the unlock mod, outfits with the same ID, the Custom Items page, added hats, masks, rackets, balls and courts, and full tennis matches. User profiles and handheld play are not tested with the new parts of 0.2.0 yet.
+**Status:** early version. Seen working on a real Switch, all with the Guest player on the TV: the menu, the title screen, the store with an update, turning mods on and off, the unlock mod, outfits with the same ID, the Custom Items page, added hats, masks, rackets, balls and courts, and full tennis matches. The same goes for the new parts of 0.3.0: Super Speed, CPU Miis, a racket in each hand, and hats that stay on in replays. User profiles, handheld play and several players are not tested with the new parts of 0.2.0 and 0.3.0 yet.
 
 - **Two outfits with the same ID both work.** ELSA gives every added outfit its own free number while the game starts. Mod makers do not have to agree on IDs.
 - **A menu in the game** with four tabs: Game Altering, Map Additions, Customization and Store. Turn mods on and off with A, read about them with X.
 - **Custom Items**, a button on the Customize screen since 0.2.0: one page with all added outfits, hats, rackets, balls and masks, to try on and to wear. Miis can wear added hats and masks.
+- **Tennis options in Match Settings** since 0.3.0: X opens Super Speed, Y opens CPU Miis. Each button shows when its mod is on.
 - **A store** that shows the mods of [switch-sports-mods](https://github.com/JediSolar1/switch-sports-mods) and downloads them.
 - **Saves stay clean.** The save always holds an outfit of the game. What a player really wears is kept in `sd:/elsa/state.ini`, so removing a mod cannot break a save. Version 0.1.0 had a bug here: it stored damaged Mii data when a Mii wore an added outfit, so the game showed its default character instead. Use 0.1.1 or later, and choose the Mii once more under Customize > Body if that happened to you.
 - On the title screen, Play Locally is the big button and ELSA - Modloader is the second one.
@@ -15,11 +16,17 @@ Changes start after you close and restart the game. ELSA tells you when that is 
 
 ## Install
 
-1. Unpack [ELSA-Modloader-0.2.0.zip](download/ELSA-Modloader-0.2.0.zip) to the root of the SD card.
+1. Unpack [ELSA-Modloader-0.3.0.zip](download/ELSA-Modloader-0.3.0.zip) to the root of the SD card.
 2. Put mods into `sd:/elsa/mods/`, one folder per mod, or get them from the Store tab.
 3. Start the game and choose **ELSA - Modloader** on the title screen.
 
 Remove other Switch Sports mods first: an outfit made for LayeredFS keeps its old ID and does not go through ELSA. A second plugin that uses `subsdk1` or its own `main.npdm` cannot be installed at the same time.
+
+### The game stops at the start, and SaltyNX is installed
+
+ELSA together with SaltyNX (the part behind FPSLocker and ReverseNX-RT) stopped the game at the start on one Switch, with ELSA 0.2.0 and SaltyNX 2.1.4. The likely cause is that the two together need too much memory, but this is not proven. ELSA 0.3.0 needs about 0.5 MB more than 0.2.0, so expect the same.
+
+What helped there: add the line `X0100D2F00D5C0000` to `sd:/SaltySD/exceptions.txt`. SaltyNX then skips Switch Sports. FPSLocker and ReverseNX-RT no longer work in this game, other games are not affected. Do this **before** you install or update ELSA.
 
 **Offline play only.** Use Play Locally. ELSA closes Play with Friends while a mod is on, and removes Play Globally from the title screen.
 
@@ -46,7 +53,7 @@ type = files
 about = One or two sentences.
 ```
 
-- `format` is 1, or 2 for the types that came with ELSA 0.2.0: `piece` (hats and masks), `racket`, `ball`, `courts` and `headwear`, and for `files` that add a court. Older versions then refuse the mod (the Store tab says "Failed") instead of installing it wrongly. Write "Needs ELSA 0.2.0" in `about` too.
+- `format` is 1, or 2 for the types that came with ELSA 0.2.0: `piece` (hats and masks), `racket`, `ball`, `courts` and `headwear`, and for `files` that add a court. It is 3 for what came with ELSA 0.3.0: `speed`, `miis`, and a racket with `hand_moves`. Older versions then refuse the mod (the Store tab says "Failed") instead of installing it wrongly. Write "Needs ELSA 0.2.0" or "Needs ELSA 0.3.0" in `about` too.
 - `id` never changes after the first release.
 - `category` is `customization`, `map` or `game`. `type` is `files`, `outfit`, `patch`, `controls` or `courts`.
 - `|` in `about` starts a new line.
@@ -57,6 +64,8 @@ about = One or two sentences.
 | `patch` | `patch/2F6883E890A578CE341BF36530F0883B705C4834.ips` |
 | `outfit` | `romfs/...` of one added outfit. Do not write this by hand, use the packer |
 | `controls` | nothing else. It switches on the test controls that are built into ELSA, see below |
+| `speed` | nothing else. It switches on Super Speed for tennis, `source/speed.cpp` |
+| `miis` | nothing else. It switches on CPU Miis for tennis, `source/cpus.cpp` |
 | `courts` | `courts/...`. It switches on the Map Selector. To add a court, use `files` and read [docs/ADD-A-COURT.md](docs/ADD-A-COURT.md) |
 
 `card.qoi` (268 x 306) is the picture in the menu. For outfits, use a screenshot of a Mii who wears it.
@@ -73,7 +82,7 @@ If two mods change the same file, the first one in the alphabet wins and the men
 
 ### Custom Items
 
-The Customize screen has a button that opens a page with every added item, sorted into 12 tabs. `kind` in `mod.ini` chooses the tab: read [docs/CUSTOM-ITEMS.md](docs/CUSTOM-ITEMS.md). New hats and masks, also for Miis: [docs/ADD-A-HAT.md](docs/ADD-A-HAT.md). Tennis rackets: `type = racket`, see `source/rackets.cpp` and `tools/racket.py`.
+The Customize screen has a button that opens a page with every added item, sorted into 12 tabs. `kind` in `mod.ini` chooses the tab: read [docs/CUSTOM-ITEMS.md](docs/CUSTOM-ITEMS.md). New hats and masks, also for Miis: [docs/ADD-A-HAT.md](docs/ADD-A-HAT.md). Tennis rackets: `type = racket`, see `source/rackets.cpp` and `tools/racket.py`. A second model for the free hand and own arm movements: `source/hands.cpp`.
 
 ### Do not damage the player's Mii
 

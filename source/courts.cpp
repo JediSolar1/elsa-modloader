@@ -126,6 +126,7 @@ static void Wanted() { if (s_want) return; s_want = 1; s_wait = 0; s_thumb = fal
 static void My_Button(u8* page, u8* button) {
     o_button(page, button); const char* n = *(const char**)(button + 0x18); if (s_applied && page == s_page && n && StrEq(n, "L_BwlCPU")) Wanted();
 }
+bool CourtsBusy() { return s_want; } void CourtsPause() { s_thumb = false; }
 static void Sound(const char* suffix) { if (u8* b = *(u8**)(s_group + 0x38)) Virtual<void (*)(void*, void*, const char*)>(s_page, 0x288)(s_page, b, suffix); }
 static void My_Update(u8* page, f32 dt) {
     if (!s_applied || page != s_page) { o_update(page, dt); return; }
@@ -209,12 +210,12 @@ static void Racket(f32 cx, f32 cy, u32 c) {                              // own 
         f32 k = ring > net ? ring : net; if (k > 0) Dot((int)cx + x, (int)cy + y, c, k >= 1 ? 255 : (u32)(k * 255)); }
     Stroke(cx + 6, cy + 6, cx + 22, cy + 22, 3.2f, c); Round(cx + 14, cy - 22, 13, 13, 6.5f, c);
 }
-static void Shade(int y0, int y1, int top, int bottom) { for (int y = y0; y < y1; y++) Fill(0, y, kW, 1, Alpha(Rgb(0x0a2230), top + (bottom - top) * (y - y0) / (y1 - y0))); }
-static void Title(int cx, int y, const char* t) {
+void Shade(int y0, int y1, int top, int bottom) { for (int y = y0; y < y1; y++) Fill(0, y, kW, 1, Alpha(Rgb(0x0a2230), top + (bottom - top) * (y - y0) / (y1 - y0))); }
+void Title(int cx, int y, const char* t) {
     int w = TextWidth(X42, t), x = cx - (w + 84) / 2; for (int i = 3; i; i--) Print(X42, x + 84, y + i, Alpha(Rgb(0x000000), 60), t); Racket(x + 34, y - 13, Alpha(Rgb(0x000000), 70)); Racket(x + 34, y - 15, kWhite); Print(X42, x + 84, y, kWhite, t);
     Round(73, 117, 1111, 7, 3, Alpha(Rgb(0x000000), 60)); Round(73, 115, 1111, 7, 3, Rgb(0xedf1f1)); Round(1193, 114, 9, 9, 4.5f, Rgb(0xedf1f1));
 }
-static int Hint(int right, int on, const char* t) {                       // on: 0 stick, 1 the right button (A), 2 the lower one (B)
+int Hint(int right, int on, const char* t) {                       // on: 0 stick, 1 the right button (A), 2 the lower one (B)
     right -= TextWidth(B23, t); Print(B23, right, 703, Alpha(Rgb(0x000000), 110), t); Print(B23, right, 701, kWhite, t); f32 x = right - 22, y = 693;
     if (!on) { Round(x - 9, y - 11, 18, 18, 9, kWhite); Round(x - 6, y + 8, 12, 4, 2, kWhite); } else { static const s8 at[4][2] = {{0, -9}, {9, 0}, {0, 9}, {-9, 0}}; for (int i = 0; i < 4; i++) { f32 a = x + at[i][0], b = y + at[i][1]; Round(a - 5, b - 5, 10, 10, 5, kWhite); if (i != on) Round(a - 3.4f, b - 3.4f, 6.8f, 6.8f, 3.4f, Rgb(0x2b4350)); } }
     return right - 60;

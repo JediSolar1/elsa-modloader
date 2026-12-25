@@ -6,7 +6,8 @@ from fnv import fnv
 R = Path(sys.argv[1]); out = ['# Made by elsa-modloader/tools/make_store.py. Run it again after every change in "mods".']
 for d in sorted(p for p in (R / 'mods').iterdir() if (p / 'mod.ini').is_file()):
     ini = dict(re.split(r'\s*=\s*', l, maxsplit=1) for l in (d / 'mod.ini').read_text(encoding='utf-8').splitlines() if '=' in l); assert re.fullmatch(r'[a-z0-9.-]{1,60}', d.name), d.name
-    assert ini['format'] in ('1', '2') and (ini['format'] == '2' or ini['type'] in ('files', 'outfit', 'patch', 'controls')), f'{d.name}: this type needs format = 2, ELSA before 0.2.0 would install it wrongly'
+    need = 3 if ini['type'] in ('speed', 'miis') or 'hand_moves' in ini else 1 if ini['type'] in ('files', 'outfit', 'patch', 'controls') else 2
+    assert need <= int(ini['format']) <= 3, f'{d.name}: this mod needs format = {need}, an older ELSA would install it wrongly'
     out += ['', f'mod = {d.name}'] + [f'{k} = {ini[k]}' for k in ('id', 'name', 'author', 'version', 'category', 'about')]
     if (d / 'card.qoi').is_file(): b = (d / 'card.qoi').read_bytes(); out.append(f'card = {len(b)} {fnv(b):016x}')
     for f in sorted(p for p in d.rglob('*') if p.is_file()):

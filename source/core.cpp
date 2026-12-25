@@ -44,14 +44,14 @@ bool LoadMod(const char* folder, Mod& m) {
         else if (StrEq(k, "author")) Copy(m.author, v, sizeof m.author); else if (StrEq(k, "version")) Copy(m.version, v, sizeof m.version);
         else if (StrEq(k, "about")) Copy(m.about, v, sizeof m.about); else if (StrEq(k, "item")) Copy(m.item, v, sizeof m.item);
         else if (StrEq(k, "category")) m.category = StrEq(v, "customization") ? Custom : StrEq(v, "map") ? Map : Game;
-        else if (StrEq(k, "type")) m.type = StrEq(v, "outfit") ? Outfit : StrEq(v, "patch") ? Patch : StrEq(v, "controls") ? Controls : StrEq(v, "courts") ? Courts : StrEq(v, "racket") ? TennisRacket : StrEq(v, "piece") ? Piece : StrEq(v, "ball") ? TennisBall : StrEq(v, "headwear") ? Headwear : Files;
-        else if (StrEq(k, "racket_model")) Copy(m.racket[0], v, sizeof m.racket[0]); else if (StrEq(k, "other_hand_model")) Copy(m.racket[1], v, sizeof m.racket[1]); else if (StrEq(k, "ball_model")) Copy(m.ball, v, sizeof m.ball); else if (StrEq(k, "shader_model")) Copy(m.shader, v, sizeof m.shader);
+        else if (StrEq(k, "type")) m.type = StrEq(v, "outfit") ? Outfit : StrEq(v, "patch") ? Patch : StrEq(v, "controls") ? Controls : StrEq(v, "courts") ? Courts : StrEq(v, "racket") ? TennisRacket : StrEq(v, "piece") ? Piece : StrEq(v, "ball") ? TennisBall : StrEq(v, "headwear") ? Headwear : StrEq(v, "speed") ? TennisSpeed : StrEq(v, "miis") ? CpuMiis : Files;
+        else if (StrEq(k, "racket_model")) Copy(m.racket[0], v, sizeof m.racket[0]); else if (StrEq(k, "other_hand_model")) Copy(m.racket[1], v, sizeof m.racket[1]); else if (StrEq(k, "hand_moves")) m.moves = StrEq(v, "moves.bin"); else if (StrEq(k, "ball_model")) Copy(m.ball, v, sizeof m.ball); else if (StrEq(k, "shader_model")) Copy(m.shader, v, sizeof m.shader);
         else if (StrEq(k, "outfit_id")) m.wanted = Num(v); else if (StrEq(k, "id_file")) Copy(m.idFile, v, sizeof m.idFile);
         else if (StrEq(k, "id_offset")) m.idOffset = Num(v); else if (StrEq(k, "borrow")) Copy(m.borrow, v, sizeof m.borrow);
         else if (StrEq(k, "kind")) { if (!ItemKind(v, m)) Log("unknown kind of item: ", v); } else if (StrEq(k, "stock_id")) m.stock = Num(v);
-        else if (StrEq(k, "hair")) m.hatHair = StrEq(v, "hat"); else if (StrEq(k, "nose")) m.flatNose = StrEq(v, "flat");
+        else if (StrEq(k, "hair")) m.hatHair = StrEq(v, "hat"); else if (StrEq(k, "nose")) m.flatNose = StrEq(v, "flat"); else if (StrEq(k, "outline")) m.noOutline = StrEq(v, "no");
     }
-    if (format < 1 || format > 2 || !m.id[0] || !m.name[0] || (Numbered(m) && (!m.item[0] || !m.idFile[0])) || (m.type == Piece && m.part != 4 && m.part != 7) || (m.type == TennisRacket && (!m.racket[0][0] || !m.shader[0])) || (m.type == TennisBall && (!m.ball[0] || !m.shader[0]))) { Log("not a mod for this ELSA version: ", folder); return false; }
+    if (format < 1 || format > 3 || !m.id[0] || !m.name[0] || (Numbered(m) && (!m.item[0] || !m.idFile[0])) || (m.type == Piece && m.part != 4 && m.part != 7) || (m.type == TennisRacket && (!m.racket[0][0] || !m.shader[0])) || (m.type == TennisBall && (!m.ball[0] || !m.shader[0]))) { Log("not a mod for this ELSA version: ", folder); return false; }
     if (m.type == Outfit) ItemKind("outfit", m); if (m.type == TennisRacket) ItemKind("tennis racket", m); if (m.type == TennisBall) ItemKind("tennis ball", m); Utf16(m.name16, m.name, 48); return true;
 }
 struct Remember { char id[64]; u8 number; s8 on; };
@@ -70,8 +70,10 @@ static void LoadState() {
     s_state[n] = 0; char *p = s_state, *k, *v;
     while (Ini(p, k, v)) {
         if (StrEq(k, "court")) Copy(g_courtKey, v, sizeof g_courtKey);
+        else if (StrEq(k, "cpu")) CpuState(v);
         else if (Starts(k, "on ") || Starts(k, "number ")) { bool on = k[0] == 'o'; if (auto* r = Known(k + (on ? 3 : 7), true)) { if (on) r->on = Num(v); else r->number = Num(v); } }
         else if (Starts(k, "hat ") || Starts(k, "mask ")) { bool mask = k[0] == 'm'; k += mask ? 5 : 4; bool g = k[0] == 'g'; u32 i = Num(k + (g ? 6 : 5)); if (i < 30) Copy(s_wear[g][i].piece[mask], v, 64); }
+        else if (StrEq(k, "speed")) SpeedState(v);
         else if (Starts(k, "racket ")) RacketState(k + 7, v);
         else if (Starts(k, "gear ")) { k += 5; bool g = k[0] == 'g'; u32 i = Num(k + (g ? 6 : 5)); if (i < 30) for (int c = 0; c < 5; c++) { s32 n = Num(v); s_wear[g][i].gear[c] = n > 0 && n < kFirstAddedId ? n : 0; while (*v && *v != ' ') v++; while (*v == ' ') v++; } }
         else if (Starts(k, "ball ")) BallState(k + 5, v);
@@ -87,6 +89,8 @@ static void SaveState() {
     for (int g = 0; g < 2; g++) for (int i = 0; i < 30; i++) if (s_kept[g][i].stock) { l << (g ? "guest " : "user ") << i << " = " << s_kept[g][i].stock; if (s_kept[g][i].mod[0]) l << " " << s_kept[g][i].mod; l << "\n"; }
     for (int g = 0; g < 2; g++) for (int i = 0; i < 30; i++) for (int k = 0; k < 2; k++) if (s_kept[g][i].piece[k][0]) l << (k ? "mask " : "hat ") << (g ? "guest " : "user ") << i << " = " << s_kept[g][i].piece[k] << "\n";
     if (g_courtKey[0]) l << "court = " << g_courtKey << "\n";
+    if (const int* o = SpeedOptions(); o[0] | o[1] | o[2]) l << "speed = " << o[0] << " " << o[1] << " " << o[2] << "\n";
+    CpuStateLine(l);
     for (int g = 0; g < 2; g++) for (int i = 0; i < 30; i++) if (RacketChoice(g, i)[0]) l << "racket " << (g ? "guest " : "user ") << i << " = " << RacketChoice(g, i) << "\n";
     for (int g = 0; g < 2; g++) for (int i = 0; i < 30; i++) { const u8* n = s_kept[g][i].gear; if (n[0] | n[1] | n[2] | n[3] | n[4]) l << "gear " << (g ? "guest " : "user ") << i << " = " << n[0] << " " << n[1] << " " << n[2] << " " << n[3] << " " << n[4] << "\n"; }
     for (int g = 0; g < 2; g++) for (int i = 0; i < 30; i++) if (BallChoice(g, i)[0]) l << "ball " << (g ? "guest " : "user ") << i << " = " << BallChoice(g, i) << "\n";
@@ -254,7 +258,7 @@ static void Start() {
         if (m.type == TennisBall) AddBall(m, BorrowFor);
         Log("on: ", m.name, s_fileCount - before);
     }
-    ItemsStart(Replace); LoadFits(); LoadCourts(HasFile); PadStep(true); RemoveLostPatches(); SaveStateSoon(); g_ready = true;
+    ItemsStart(Replace); LoadFits(); LoadCourts(HasFile); LoadSpeed(); LoadCpus(); PadStep(true); RemoveLostPatches(); SaveStateSoon(); g_ready = true;
     if (nn::os::CreateThread(&s_thread, Worker, nullptr, s_stack, sizeof s_stack, 20) == 0) nn::os::StartThread(&s_thread);
 }
 
@@ -382,10 +386,11 @@ using ButtonFn = void (*)(void* page, u8* event); static ButtonFn s_decide, s_cu
 static void WithName(ButtonFn f, void* page, u8* event, const char* name) { auto& n = *(const char**)(event + 0x18); const char* old = n; n = name; f(page, event); n = old; }
 // The game covers the screen with its own fader, ELSA opens behind it and fades in and out itself, then the game uncovers the title page.
 static int s_openWanted, s_openWait;
-void CoverScreen() { u32 black = 1; if (void* f = At<void*>(0x36f20f0)) ((void (*)(void*, u32*, bool))(g_main + 0x1882810))(f, &black, true); }
+bool g_covered;                                                          // one of ELSA's pages is open or opening
+void CoverScreen() { g_covered = true; u32 black = 1; if (void* f = At<void*>(0x36f20f0)) ((void (*)(void*, u32*, bool))(g_main + 0x1882810))(f, &black, true); }
 static void OpenBehindFade(int what) { if (s_openWanted) return; s_openWanted = what; s_openWait = 0; CoverScreen(); }
 bool Covered() { void* f = At<void*>(0x36f20f0); return !f || ((bool (*)(void*))(g_main + 0x18824ec))(f); }
-void UncoverScreen() { if (void* f = At<void*>(0x36f20f0)) ((void (*)(void*, bool))(g_main + 0x1882af0))(f, true); }
+void UncoverScreen() { g_covered = false; if (void* f = At<void*>(0x36f20f0)) ((void (*)(void*, bool))(g_main + 0x1882af0))(f, true); }
 // The page remembers "offline" as its second button. That is ELSA's place now, so while the page sets its cursor both names mean the big button.
 static bool s_oneName;
 static bool OneName(bool on) { bool was = s_oneName; const char** n = At<const char**>(0x370a410); if (!n || !g_ready) return was; static const char* second; if (!second) second = n[1]; n[1] = on ? n[0] : second; s_oneName = on; return was; }
@@ -426,6 +431,6 @@ extern "C" void ElsaModuleInit() {
     static_assert(sizeof kBack / 4 <= sizeof g_back / 8); for (u32 i = 0; i < sizeof kBack / 4; i++) g_back[i] = (u64)g_main + kBack[i];
     At<void*>(0x360eb40) = (void*)My_MountRom; At<void*>(0x360e1b0) = (void*)My_OpenFile; At<void*>(0x360e178) = (void*)My_GetEntryType;
     At<void*>(0x360e198) = (void*)My_OpenDirectory; At<void*>(0x360e1a0) = (void*)My_ReadDirectory; At<void*>(0x360e1a8) = (void*)My_CloseDirectory;
-    At<void*>(0x360eb88) = (void*)GfxBootstrap; HookInput(); HookPads(); HookCourts(); HookItems(); HookRackets(); HookHats(); HookBalls();
+    At<void*>(0x360eb88) = (void*)GfxBootstrap; HookInput(); HookPads(); HookCourts(); HookItems(); HookRackets(); HookHands(); HookHats(); HookBalls(); HookSpeed(); HookCpus();
     s_decide = At<ButtonFn>(0x359ff68); At<ButtonFn>(0x359ff68) = My_OnDecide; s_cursor = At<ButtonFn>(0x359ff40); At<ButtonFn>(0x359ff40) = My_OnCursor; s_update = At<decltype(s_update)>(0x35a01f0); At<decltype(s_update)>(0x35a01f0) = My_OnUpdate; s_opened = At<decltype(s_opened)>(0x35a0098); At<decltype(s_opened)>(0x35a0098) = My_OnOpen;
 }

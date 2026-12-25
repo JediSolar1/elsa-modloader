@@ -25,6 +25,10 @@ Result RenameFile(const char*, const char*); Result RenameDirectory(const char*,
 Result OpenDirectory(DirectoryHandle*, const char*, int); Result ReadDirectory(long*, DirectoryEntry*, DirectoryHandle, long); void CloseDirectory(DirectoryHandle);
 Result GetEntryType(DirectoryEntryType*, const char*);
 }
+namespace nn::mii {                                                      // one Mii of the console: 0x58 bytes of look and name, and where it comes from
+struct CharInfoElement { u8 id[16]; char16_t name[11]; u8 b[0x5c - 0x26]; }; static_assert(sizeof(CharInfoElement) == 0x5c);
+struct Database { Result Get(int* count, CharInfoElement* out, int room, int source); };      // source 1 = the Miis saved on the console. ELSA only reads them
+}
 namespace nn { struct TimeSpan { s64 ns; }; }
 namespace nn::os {
 struct alignas(16) ThreadType { u8 b[0x400]; };

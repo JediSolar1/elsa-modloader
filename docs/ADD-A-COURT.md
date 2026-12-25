@@ -47,7 +47,19 @@ small = 10-my-court-small.qoi
 ## Good to know
 
 - The order is: Hard, Clay, Grass, then the added courts, then Random. Up to 48 courts; more than six scroll.
-- As soon as one court is added, Random picks from the whole list.
+- Random picks from the whole list, added courts included.
+- "Change Match Settings" in the pause menu with Random left as it was keeps the loaded court. A new court is only loaded when the choice in the row changed. Starting a match from the sport map picks again.
 - A court without its scene file is left out, and `sd:/elsa/log.txt` says why.
 - Keep the file name of the `.ini` the same in later versions. The player's choice is stored under it.
 - The row only exists in Play Locally.
+
+## Limits of the game
+
+All of this was read in the game code (build 1.5.0). None of it has been tested with an added court.
+
+- These must exist, or the game stops while the court loads: `Env/<name>.Nin_NX_NVN.genvb`, and the `SceneEnvSetParam` file. That file, or its parent, needs both `CausticsProjectionParam` objects, and with procedural clouds also both `SkyCloudLayerParam` objects.
+- An unknown `EnvSetName` or `SunLensFlareName` does no harm.
+- Objects belong inside x -800 to 800 and z -1600 to 800. There is room for 3000 layout entries.
+- A court can have at most 67 collision shapes in 64 groups. Past that, or after one bad shape, the rest of the collision is missing without a message.
+- A layout that names an unknown map makes the game try again forever. Check the names first.
+

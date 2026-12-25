@@ -26,7 +26,7 @@ Add `icon.qoi` (127 x 128, transparent background is fine): `python -I tools/els
 | Hat, head accessory, mask, glasses, monocle that replaces a stock piece (`stock_id`) | yes | yes, if the player owns the stock piece |
 | The same as a new piece with an own number | yes | hats and masks: yes, on Miis too, see [ADD-A-HAT.md](ADD-A-HAT.md). Head accessories, glasses, monocles: **no** |
 | Tennis racket with an own model (`type = racket`) | yes | yes, for each player; A on the chosen racket goes back to the game's own |
-| Tennis ball with an own model (`type = ball`) | yes | yes, for each player; everybody sees the ball of the player who serves |
+| Tennis ball with an own model (`type = ball`) | yes | yes, for each player; everybody sees the ball of the player who serves. `outline = no` leaves out the disc that the game draws around a flying ball (for balls smaller than the normal one) |
 | Other rackets, balls, swords, clubs, goal effects | yes | **no**: ELSA has no code for sports gear; replaced files still show wherever the stock item is used |
 
 **Open problem for `stock_id` (read in the code, untested):** when a hat, head accessory or glasses is confirmed, the game looks for it in the saved list and

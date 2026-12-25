@@ -131,4 +131,28 @@ static void My_Update(u8* equip, void* a, void* b, void* c) {
         type = want; equip[0x8d4] = 0; static void* table[1]; table[0] = (void*)SendHair; HairCall call = {table, equip}; ((void (*)(void*, s32, void*))(g_main + 0xbe6a50))(equip, 3, &call);
     }
 }
-void HookHats() { s_update = At<Update>(0x34e46c8); At<Update>(0x34e46c8) = My_Update; }
+
+// ---------------------------------------------------------------- replays
+// The game records the places of the first 24 bones of a worn hat or mask, and while it plays them back it does not move "Follow_" bones (0xbdbf00, 0xbdc144).
+// "Follow_Head" of an added piece comes much later in its skeleton, so the piece stayed where it is in the resting pose: above the head of a player who bends the
+// knees. Nothing hangs on the early bones of such a piece. So the place of a late Follow_ bone is recorded as that of bone 23 (22, ...) and copied back from there;
+// the game mixes it between two recorded frames exactly as it does with the player's own bones. No piece of the game has a Follow_ bone that late.
+constexpr int kRecorded = 24, kSpare = 4;
+struct FollowBone { u8 b[0x60]; s16 model, bone; }; struct Turned { f32 m[12]; };
+struct PoseFrame { Turned bone[kRecorded]; s32 count; u8 rest[0x18]; }; static_assert(sizeof(PoseFrame) == 0x49c);
+struct Unit { u8 b[0x18]; s32 count, pad; u8*** entry; };
+static void Replay(u8* part, Unit* unit) {
+    s32 n = *(s32*)(part + 0x448); auto** follow = *(FollowBone***)(part + 0x450); auto* ring = *(PoseFrame**)(part + 0x4b8); s32 room = *(s32*)(part + 0x4c0), first = *(s32*)(part + 0x4c4), count = *(s32*)(part + 0x4c8);
+    if (part[0x3f0] < 3 || !part[0x4e4] || n < 1 || n > 128 || !follow || !ring || count < 1 || room < 1) return;      // body, head and clothes have room for 128 bones
+    const FollowBone* late[kSpare]; int k = 0; for (s32 i = 0; i < n && k < kSpare; i++) if (auto* f = follow[i]; f && f->bone >= kRecorded && f->model >= 0 && f->model < unit->count) late[k++] = f;
+    if (!k) return; u8* replay = ((u8* (*)(u8*))(g_main + 0xbe07e8))(part); if (!replay) return;
+    auto is = [&](u32 slot) { return (*(bool (***)(void*))replay)[slot / 8](replay); }; bool plays = is(0xd8); if (!plays && !is(0xd0)) return;
+    PoseFrame& newest = ring[(first + count - 1) % room];
+    for (int i = 0; i < k; i++) {
+        u8* model = *unit->entry[late[i]->model]; if (!model) continue; s32 spare = kRecorded - 1 - i; alignas(16) Turned t; auto read = (*(void (***)(void*, Turned*, s32))model)[0x78 / 8]; auto write = (*(void (***)(void*, const Turned*, s32))model)[0x70 / 8];
+        if (plays) { read(model, &t, spare); write(model, &t, late[i]->bone); } else if (newest.count == kRecorded) { read(model, &t, late[i]->bone); newest.bone[spare] = t; }
+    }
+}
+static void (*s_pose)(u8*, Unit*);
+static void My_Pose(u8* callback, Unit* unit) { s_pose(callback, unit); if (g_ready && unit && !Online()) Replay(callback - 0x40, unit); }      // the last step of a worn piece's pose, every frame
+void HookHats() { s_update = At<Update>(0x34e46c8); At<Update>(0x34e46c8) = My_Update; s_pose = At<decltype(s_pose)>(0x34e4368); At<decltype(s_pose)>(0x34e4368) = My_Pose; }

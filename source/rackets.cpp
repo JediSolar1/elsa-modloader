@@ -1,7 +1,7 @@
 // Added tennis rackets. The game knows 15 rackets and keeps the number of a stock one in the save; ELSA only changes which model file is loaded
 // when the player of a match is made. A racket mod can bring a second model, which goes into the other hand.
 #include "elsa.hpp"
-struct Racket { Mod* mod; char path[2][140]; };                          // [0] racket, [1] other hand, empty = none
+struct Racket { Mod* mod; const u8* moves; char path[2][140]; };                          // [0] racket, [1] other hand, empty = none
 static Racket s_rackets[kMaxMods]; static int s_racketCount;
 struct Choice { char mod[64]; }; static Choice s_choice[2][30];          // [guest][number of the profile]: empty = nothing chosen, "stock" = the game's own racket
 
@@ -17,6 +17,7 @@ void AddRacket(Mod& m, bool (*borrow)(const char* game, const char* own)) {
         if (!Served(file) || !borrow(own, shader)) { Log("this racket is not complete: ", m.name); return; }      // a missing file would leave the player without any model
         Line(r.path[i], sizeof r.path[i]) << "Work/Model/Item/Tennis/" << n << "/output/" << n << ".fmdb";
     }
+    if (m.moves && r.path[1][0]) r.moves = LoadMoves(m);
     s_racketCount++;
 }
 static Racket* RacketOf(bool guest, u32 id) {
@@ -50,20 +51,22 @@ static s32 My_SubModels(SubModels* a) {
     s32 n = s_subModels(a); if (g_ready && !Online()) if (const char* who = *(const char**)(a->actor + 0x18)) n = BallModels(who, a->fmdb, a->bone, n, a->room);
     if (n != 1 || !g_ready || a->room < 2 || Online()) return n;
     const char* name = *(const char**)(a->actor + 0x18); if (!name || !StrEq(name, "TennisPlayer")) return n;
+    HandsStart(a->actor, nullptr, nullptr);                                // this place in memory may have been another player before
     Racket* r = RacketOf(a->actor); if (!r) return n;
     a->fmdb[0] = r->path[0]; if (!r->path[1][0]) return n;
     a->fmdb[1] = r->path[1]; a->bone[1] = "ItemPoint_L"; return 2;         // the hand is set again below
 }
 // The game hangs every extra model on the racket hand, at the start and when the strong hand changes.
+static const char* const kDown[] = {"zkl_Root", "zpine_1", "zpine_2"};     // bones of a packed racket below the first one, down to the one with the shape (racket.py)
 struct Unit { u8 b[0x18]; s32 count, pad; void*** entry; }; struct Bone { s16 model, bone; };
 template <class F> static F Virtual(void* o, u32 at) { return *(F*)(*(u8**)o + at); }
-static void OtherHand(u8* draw, bool attach) {
-    u8* player = *(u8**)(draw + 0x308); void** parts = player ? *(void***)(player + 0x200) : nullptr; if (!parts || !parts[1]) return;
+static void OtherHand(u8* draw, bool attach, bool start = false) {
+    u8* player = *(u8**)(draw + 0x308); if (start && player) HandsStart(player, nullptr, nullptr); void** parts = player ? *(void***)(player + 0x200) : nullptr; if (!parts || !parts[1]) return;
     Unit* u = Virtual<Unit* (*)(void*)>(parts[1], 0xc8)(parts[1]); if (!u || u->count < 3) return;
     void *racket = *u->entry[1], *other = *u->entry[2]; if (!racket || !other) return;
-    const char* name = Virtual<const char* (*)(void*)>(other, 0x28)(other); bool ours = false; if (!name) return;
-    for (int i = 0; i < s_racketCount; i++) ours |= s_rackets[i].path[1][0] && StrEq(s_rackets[i].mod->racket[1], name);
-    if (!ours) return;
+    const char* name = Virtual<const char* (*)(void*)>(other, 0x28)(other); const Racket* ours = nullptr; if (!name) return;
+    for (int i = 0; i < s_racketCount; i++) if (s_rackets[i].path[1][0] && StrEq(s_rackets[i].mod->racket[1], name)) ours = &s_rackets[i];
+    if (!ours) return; if (start && ours->moves) HandsStart(player, *u->entry[0], ours->moves);
     if (attach) {
         const char* hand = *(s32*)(player + 0x688) == 1 ? "ItemPoint_R" : "ItemPoint_L";
         for (s16 i = 0; i < u->count; i++) { s32 b = Virtual<s32 (*)(void*, const char**)>(*u->entry[i], 0x40)(*u->entry[i], &hand); if (b == -1) continue; Bone at{i, s16(b)}; ((bool (*)(Unit*, void*, Bone*, bool))(g_main + 0x2019af8))(u, other, &at, true); break; }
@@ -72,9 +75,32 @@ static void OtherHand(u8* draw, bool attach) {
     s32 n = Virtual<s32 (*)(void*)>(other, 0xc8)(other); for (s32 i = 0; i < n; i++) Virtual<void (*)(void*, s32, bool)>(other, 0x1c8)(other, i, show);
 }
 static void (*s_start)(u8*); static void (*s_update)(u8*);
-static void My_Start(u8* draw) { s_start(draw); if (s_racketCount) OtherHand(draw, true); }
+static void My_Start(u8* draw) { s_start(draw); if (s_racketCount) OtherHand(draw, true, true); }
 static void My_Update(u8* draw) { u8 was = draw[0x451]; s_update(draw); if (s_racketCount) OtherHand(draw, was != draw[0x451]); }
+// In a replay the game puts the recorded place on the first bone of the racket only. The shape of our models hangs further down the skeleton, and nobody
+// records the other hand, so both would stay in the pose of the live player.
+struct Place { f32 m[12]; };                                             // 3 rows of 4
+static Place operator*(const Place& a, const Place& b) {
+    Place r; for (int i = 0; i < 3; i++) for (int k = 0; k < 4; k++) r.m[i * 4 + k] = a.m[i * 4] * b.m[k] + a.m[i * 4 + 1] * b.m[4 + k] + a.m[i * 4 + 2] * b.m[8 + k] + (k == 3 ? a.m[i * 4 + 3] : 0); return r;
+}
+static s32 BoneOf(void* model, const char* name) { return Virtual<s32 (*)(void*, const char**)>(model, 0x40)(model, &name); }
+static Place LocalOf(void* model, s32 bone) { Place p; f32 scale[3]; Virtual<void (*)(void*, Place*, f32*, s32)>(model, 0x68)(model, &p, scale, bone); return p; }
+static Place WorldOf(void* model, s32 bone) { Place p; Virtual<void (*)(void*, Place*, s32)>(model, 0x78)(model, &p, bone); return p; }
+static void PutBones(void* model, Place p, bool first) {                 // p: the first bone; the others down to the one with the shape follow
+    auto put = [&](s32 b) { Virtual<void (*)(void*, const Place*, s32)>(model, 0x70)(model, &p, b); }; if (first) put(0);
+    for (const char* n : kDown) { s32 b = BoneOf(model, n); if (b < 0) return; p = p * LocalOf(model, b); put(b); }
+}
+static bool Ours(void* model, int hand) { const char* n = model ? Virtual<const char* (*)(void*)>(model, 0x28)(model) : nullptr; if (n) for (int i = 0; i < s_racketCount; i++) if (s_rackets[i].path[hand][0] && StrEq(s_rackets[i].mod->racket[hand], n)) return true; return false; }
+static void (*s_replay)(u8*);
+static void My_Replay(u8* part) {
+    s_replay(part); u8* player = *(u8**)(part + 0x180); if (!s_racketCount || !player || *(s32*)(part + 0x1f0) < 1 || Online()) return;
+    void** parts = *(void***)(player + 0x200); if (!parts || !parts[1]) return; Unit* u = Virtual<Unit* (*)(void*)>(parts[1], 0xc8)(parts[1]); if (!u || u->count < 2) return;
+    if (void* racket = *u->entry[1]; Ours(racket, 0)) PutBones(racket, WorldOf(racket, 0), false);
+    void* other = u->count > 2 ? *u->entry[2] : nullptr; if (!Ours(other, 1)) return;
+    void* body = *u->entry[0]; s32 hand = BoneOf(body, *(s32*)(player + 0x688) == 1 ? "ItemPoint_R" : "ItemPoint_L"); if (hand >= 0) PutBones(other, WorldOf(body, hand) * LocalOf(other, 0), true);
+}
 void HookRackets() {
+    s_replay = At<decltype(s_replay)>(0x3542710); At<decltype(s_replay)>(0x3542710) = My_Replay;      // TennisPlayerReplay, slot 0x188
     s_subModels = At<decltype(s_subModels)>(0x362f8e8); At<decltype(s_subModels)>(0x362f8e8) = My_SubModels;
     s_start = At<decltype(s_start)>(0x3541cc8); At<decltype(s_start)>(0x3541cc8) = My_Start; s_update = At<decltype(s_update)>(0x3541ce0); At<decltype(s_update)>(0x3541ce0) = My_Update;
 }

@@ -5,8 +5,8 @@
 
 SETTINGS.json: id ("author.mod-name", never change it later), name, author, version, about, category ("game", "map" or "customization"),
   and one of: "outfit" (romfs folder with one added outfit), "patch" (.ips file for Atmosphere), "files" (romfs folder with changed files),
-  "racket" (path of a model without its ending: .npz and .png, see racket.py) with "donor" (outfit .bfres[.zs]) and, if wanted, "other_hand" (a second model for the free hand).
-  "ball" (tennis ball: path of a model without its ending, .npz and .png, see ball.py) with "donor",
+  "racket" (path of a model without its ending: .npz and .png, see racket.py) with "donor" (outfit .bfres[.zs]) and, if wanted, "other_hand" (a second model for the free hand) and "moves" (arm movements for both hands, a moves.bin).
+  "ball" (tennis ball: path of a model without its ending, .npz and .png, see ball.py) with "donor", and "outline": false for a ball without the game's disc around it,
   or "piece" ("hat" or "mask") with "mesh" (npz), "texture" (PNG), "donor" (outfit bfres) and "donor_thumb": see docs/ADD-A-HAT.md.
   "hood": true for an outfit with a raised hood.
   "card": PNG for the menu (cut to 268 x 306), "icon": square PNG with transparent background for the game's own outfit page.
@@ -130,12 +130,13 @@ def racket(dst, s, ini, here):
         if not src: continue
         d, _ = rk.make(donor, np.load(here / (src + '.npz')), png.read(here / (src + '.png')), 'Itm_E' + tag + end, s.get('roughness', 200)); (out / f'Itm_E{tag}{end}.bfres.zs').write_bytes(pack(d)); ini.append((key, 'Itm_E' + tag + end))
     ini += [('shader_model', s.get('shaders', 'Ply_Clothes19')), ('kind', 'tennis racket')]
+    if s.get('moves'): (dst / 'moves.bin').write_bytes((here / s['moves']).read_bytes()); ini.append(('hand_moves', 'moves.bin'))
 
 def ball(dst, s, ini, here):
     import zstandard; import bfres, ball as bl
     name = 'Itm_E' + short_name(s['id']) + 'B'; d = bl.make(bfres.load(here / s['donor']), np.load(here / (s['ball'] + '.npz')), png.read(here / (s['ball'] + '.png')), name, s.get('roughness', 255))
     out = dst / 'romfs/Model'; out.mkdir(parents=True); (out / f'{name}.bfres.zs').write_bytes(zstandard.ZstdCompressor(level=19, write_content_size=True).compress(d))
-    ini += [('ball_model', name), ('shader_model', s.get('shaders', 'Ply_Clothes19')), ('kind', 'tennis ball')]
+    ini += [('ball_model', name), ('shader_model', s.get('shaders', 'Ply_Clothes19')), ('kind', 'tennis ball')] + ([('outline', 'no')] if s.get('outline') is False else [])
 
 def main(cfg, out):
     cfg = Path(cfg).resolve(); s = json.loads(cfg.read_text(encoding='utf-8')); here = cfg.parent
@@ -145,7 +146,7 @@ def main(cfg, out):
     dst = Path(out) / s['id']
     if dst.exists(): assert (dst / 'mod.ini').is_file(), f'{dst} is something else'; shutil.rmtree(dst)
     dst.mkdir(parents=True); kind = 'racket' if s.get('racket') else 'ball' if s.get('ball') else 'outfit' if s.get('outfit') else 'patch' if s.get('patch') else 'piece' if s.get('piece') else 'controls' if s.get('controls') else 'files'
-    ini = [('format', 2 if kind in ('piece', 'racket', 'ball') else 1), ('id', s['id']), ('name', s['name']), ('author', s['author']), ('version', s['version']), ('category', s['category']), ('type', kind), ('about', s['about'].replace('\n', '|'))]
+    ini = [('format', 3 if s.get('moves') else 2 if kind in ('piece', 'racket', 'ball') else 1), ('id', s['id']), ('name', s['name']), ('author', s['author']), ('version', s['version']), ('category', s['category']), ('type', kind), ('about', s['about'].replace('\n', '|'))]
     if kind == 'outfit':
         outfit(s['outfit'], dst, s, ini)
         if s.get('hood'): ini.append(('hair', 'hat'))                          # a raised hood: a Mii gets its hair for hats

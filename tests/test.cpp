@@ -89,7 +89,7 @@ static void TestOwnUpdate(const string& out) {
     auto reset = [&] { for (int i = 0; i < 3; i++) Put(live[i], was[i]); fsys::remove_all(SdDir + "/elsa/update"); fsys::remove_all(SdDir + "/elsa/old"); g_updateReady = false; g_store[0].state = 4; };
     auto is = [&](string* v) { return All(live[0]) == v[0] && All(live[1]) == v[1] && All(live[2]) == v[2]; };
     auto cut = [&](int at, bool power) { s_cutAt = at; s_cutPower = power; s_ops = 0; StoreGet(0); s_sleeps = 0; bool hit = false; try { s_worker(nullptr); } catch (Stop&) { hit = s_cutHit; } s_cutAt = 0; s_cutHit = false; s_net = 0; return hit; };
-    for (int f = 0; f < 4; f++) { static Mod m; Put(SdDir + "/elsa/mods/test.format/mod.ini", "format = " + std::to_string(f) + "\nid = test.format\nname = Format\ntype = courts\n"); CHECK(LoadMod("test.format", m) == (f == 1 || f == 2)); } fsys::remove_all(SdDir + "/elsa/mods/test.format");   // 2: made for 0.2.0 or later
+    for (int f = 0; f < 5; f++) { static Mod m; Put(SdDir + "/elsa/mods/test.format/mod.ini", "format = " + std::to_string(f) + "\nid = test.format\nname = Format\ntype = courts\n"); CHECK(LoadMod("test.format", m) == (f >= 1 && f <= 3)); } fsys::remove_all(SdDir + "/elsa/mods/test.format");   // 2: made for 0.2.0 or later, 3: for 0.3.0 or later
     CHECK(g_store[0].state == 1 && StrEq(g_store[0].id, "elsa"));
     for (int d = 0; d < 3; d++) { Offer(d); reset(); cut(0, false); CHECK(g_store[0].state == 5 && is(was) && !g_updateReady && !fsys::exists(SdDir + "/elsa/update")); }
     Offer(-1); for (int keep = 0; keep < 2; keep++) {                   // keep: the npdm is the same in both versions
@@ -111,6 +111,8 @@ alignas(0x1000) u8 g_netPool[0x600000];
 #include "items.hpp"
 #include "gear.hpp"
 #include "tryon.hpp"
+#include "cpus.hpp"
+#include "hands.hpp"
 // ---- tennis rackets: a made-up player with the fields that the game code reads
 static s32 s_attachModel, s_attachBone, s_attachCalls; static void* s_attached; static s32 s_startCalls;
 struct RacketModel { void** table; const char* name; std::map<string, int> bones; u8 pad[0x300]; };
@@ -143,6 +145,7 @@ static void TestRackets() {
     start(draw); CHECK(s_startCalls == 1 && s_attachCalls == 1 && s_attached == &second && s_attachModel == 0 && s_attachBone == 33 && seen[2] == 1); update(draw); CHECK(s_attachCalls == 1);
     *(s32*)(actor + 0x688) = 1; update(draw); CHECK(s_attachCalls == 2 && s_attachBone == 63); seen[1] = 0; update(draw); CHECK(seen[2] == 0 && s_attachCalls == 2); seen[1] = 1; update(draw); CHECK(seen[2] == 1);
     second.name = "Itm_Other"; start(draw); CHECK(s_attachCalls == 2); unit.n = 2; start(draw); CHECK(s_attachCalls == 2); parts[1] = nullptr; start(draw); CHECK(s_startCalls == 4);
+    if (m->moves) TestHands(*m); if (m->racket[1][0]) TestReplay(*m);
     printf("rackets: %s with %s and %s\n", m->name, m->racket[0], m->racket[1]);
 }
 // the tab "Tennis Rackets", for the second guest
@@ -161,8 +164,8 @@ static void TestItemRackets(const string& out, bool balls = false) {
 }
 // ---- tennis balls: a made-up ball actor, ball manager and players
 #include "../source/fire.hpp"
-struct BallModel { void** table; const char* name; u32* seen; u8 pad[0x100]; fire::M local[128], root; int rooted; }; static std::map<string, int> s_ballBones; static fire::M s_ballWorld; static int s_lateCalls;
-static void BeforeBalls() { At<void*>(0x353ebe8) = (void*)+[](u8*, void*) { s_lateCalls++; }; }
+struct BallModel { void** table; const char* name; u32* seen; u8 pad[0x100]; fire::M local[128], root; int rooted; }; static std::map<string, int> s_ballBones; static fire::M s_ballWorld; static int s_lateCalls, s_discs;
+static void BeforeBalls() { At<void*>(0x353ebe8) = (void*)+[](u8*, void*) { s_lateCalls++; }; At<void*>(0x35401c0) = (void*)+[](u8* p, void*) { s_discs += p[0x99]; }; }
 static void TestBalls(const string& out) {
     std::vector<Mod*> all; for (int i = 0; i < g_modCount; i++) if (g_mods[i].type == TennisBall && g_mods[i].active) all.push_back(&g_mods[i]); CHECK(!all.empty()); if (all.empty()) return; Mod* m = all[0]; int count = (int)all.size(); CHECK(BallReady(*m));
     static u8 actor[0x3000], ballMgr[0x100], plMgr[0x200], pl[4][0x800]; static u8* parts[14]; static u8** pm = (u8**)calloc(1, 0x9000); At<void*>(0x36a86b0) = pm; u8* mgr = (u8*)pm; auto list = (u8**)(mgr + 0x8158); for (int i = 0; i < 8; i++) list[i] = mgr + 0x78 + i * 0x118; for (int i = 0; i < 30; i++) list[8 + i] = mgr + 0x938 + i * 0x118; list[50] = mgr + 0x5000;
@@ -185,6 +188,10 @@ static void TestBalls(const string& out) {
     CHECK(frame(-1) == 0); CHECK(frame(0) == 1); CHECK(frame(-1) == 1); CHECK(frame(3) == 0); CHECK(frame(-1) == 0); CHECK(frame(1) == 1);       // nobody yet; first guest; rally; second guest has the normal ball; rally; second character of the first guest
     CHECK(frame(2) == 0); player(1, -1, 61, 0); CHECK(frame(1) == 0); player(1, -1, 8, 0);                                                      // two computer players
     if (count > 1) { ChooseBall(true, 1, all[1]->id); CHECK(frame(3) == 2); CHECK(frame(0) == 1); } ChooseBall(true, 1, ""); CHECK(frame(3) == 1); CHECK(frame(0) == 1);
+    // the game's disc around the ball: only gone for a ball with "outline = no", only offline, and back for the next server
+    static u8 fx[0x100]; auto disc = [&] { fx[0x99] = 1; fx[0x98] = 1; s_discs = 0; Slot<void (*)(u8*, void*)>(0x35401c0)(fx, nullptr); CHECK(fx[0x98] == 1); return s_discs; }; bool none = false;
+    for (int i = 0; i < count; i++) { ChooseBall(true, 0, all[i]->id); CHECK(frame(0) == i + 1); CHECK(disc() == !all[i]->noOutline); none |= all[i]->noOutline; At<u32>(0x370e270) = 1; CHECK(disc() == 1); At<u32>(0x370e270) = 0; CHECK(frame(2) == 0 && disc() == 1); }
+    printf("a ball without the disc: %s\n", none ? "yes" : "no"); ChooseBall(true, 0, m->id); CHECK(frame(0) == 1);
     for (u32 mode : {1u, 2u}) { At<u32>(0x370e270) = mode; int r = model[1].rooted; frame(3); CHECK(model[1].rooted == r); } At<u32>(0x370e270) = 0;
     // the places in the world: the ball in the middle with 11 cm radius, all flames near it, in flight behind it
     auto world = [&](int bone, fire::V v) { auto go = [](const fire::M& x, fire::V y) { return fire::V{x.m[0][0] * y.x + x.m[0][1] * y.y + x.m[0][2] * y.z + x.m[0][3], x.m[1][0] * y.x + x.m[1][1] * y.y + x.m[1][2] * y.z + x.m[1][3], x.m[2][0] * y.x + x.m[2][1] * y.y + x.m[2][2] * y.z + x.m[2][3]}; }; return go(model[1].root, go(model[1].local[bone], v)); };
@@ -196,12 +203,17 @@ static void TestBalls(const string& out) {
     ChooseBall(false, 3, "stock"); ChooseBall(true, 1, "stock"); RunWorker(); string st = All(SdDir + "/elsa/state.ini"); CHECK(st.find(string("ball guest 0 = ") + m->id) != string::npos && st.find("ball user 3 = stock") != string::npos && st.find("ball guest 1 = stock") != string::npos); BallState("user 4", "stock"); CHECK(!BallInUse(false, 4)); ChooseBall(false, 4, ""); ChooseBall(true, 1, "");
     printf("balls: %d, first %s with %s\n", count, m->name, m->ball);
 }
+#include "speed.hpp"
+#include "together.hpp"
 int main(int c, char** v) {
     setvbuf(stdout, nullptr, _IONBF, 0); SdDir = v[1]; RomDir = v[2]; string out = v[4]; s_repo = v[5]; std::ifstream f(v[3], std::ios::binary); static std::vector<char> ui((std::istreambuf_iterator<char>(f)), {}); g_uiFile = (const u8*)ui.data(); s_out = v[4]; static auto items = Bytes(string(v[3]) + "/../items.bin"), page = Bytes(string(v[3]) + "/../customize.bin"); g_itemsFile = (const u8*)items.data(); g_pageFile = (const u8*)page.data(); s_own = string(v[4]) + "/own"; Offer(-1);
-    g_main = (u8*)calloc(1, 0x3800000); s_saved[1][0] = 149; s_saved[0][0] = 12; PutFakePage(); PutFakeItems(); PutFakeEquip(); BeforeRackets(); BeforeBalls(); ElsaModuleInit();
+    g_main = (u8*)calloc(1, 0x3800000); s_saved[1][0] = 149; s_saved[0][0] = 12; PutFakePage(); PutFakeItems(); PutFakeEquip(); BeforeRackets(); BeforeHands(); BeforeBalls(); PutFakeSpeed(); BeforeCpus(); ElsaModuleInit();
     Slot<Result (*)(const char*, void*, size_t)>(0x360eb40)("content", nullptr, 0); CHECK(g_ready); RunWorker();
     if (c > 6 && string(v[6]) == "rackets") { TestRackets(); TestItemRackets(out); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad; }
+    if (c > 6 && string(v[6]) == "speed") { TestSpeed(out); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad; }
     if (c > 6 && string(v[6]) == "balls") { TestBalls(out); TestItemRackets(out, true); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad; }
+    if (c > 6 && string(v[6]) == "together") { if (CourtCount() == 9) TestCourts(out); TestTogether(out, false); TestTogether(out, true); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad; }
+    if (c > 6 && string(v[6]) == "cpus") { TestCpus(out); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad; }
     if (c > 6 && string(v[6]) == "items") { TestItems(out); At<void*>(0x36a7590) = nullptr; TestHats(); TestGear(); TestTryOn(); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad; }
     if (c > 7) { MenuOpen(2); for (int i = 0; i < 40; i++) { CourtStep(); MenuFrame(s_canvas); } Picture((out + "/m30-stock").c_str()); s_sleeps = 0; std::ofstream((out + "/m30-stock.rgba"), std::ios::binary).write((char*)s_canvas, sizeof s_canvas); return 0; }
     if (c > 6) { TestCourts(out); printf(s_bad ? "%d WRONG\n" : "all checks passed\n", s_bad); return s_bad; }
