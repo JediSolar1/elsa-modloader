@@ -16,7 +16,7 @@ Changes start after you close and restart the game. ELSA tells you when that is 
 
 ## Install
 
-1. Unpack [ELSA-Modloader-0.3.1.zip](download/ELSA-Modloader-0.3.1.zip) to the root of the SD card.
+1. Unpack [ELSA-Modloader-0.3.2.zip](download/ELSA-Modloader-0.3.2.zip) to the root of the SD card.
 2. Put mods into `sd:/elsa/mods/`, one folder per mod, or get them from the Store tab.
 3. Start the game and choose **ELSA - Modloader** on the title screen.
 

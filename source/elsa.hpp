@@ -1,7 +1,7 @@
 #pragma once
 #include "nn.hpp"
 #ifndef ELSA_VERSION
-#define ELSA_VERSION "0.3.1"
+#define ELSA_VERSION "0.3.2"
 #endif
 #define SD "elsa:/elsa/"
 constexpr int kMaxMods = 64, kMaxFiles = 4096, kFirstAddedId = 148;

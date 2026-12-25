@@ -43,7 +43,7 @@ static u8* SetupInfo(u8* actor) {                                        // the 
     return nullptr;
 }
 static Racket* RacketOf(u8* actor) {
-    u8* info = SetupInfo(actor); if (!info || *(s32*)(info + 8) < 0) return nullptr;      // -1: played by the computer
+    u8* info = SetupInfo(actor); if (!info) return nullptr;                // the profile decides, not the person at +8: that is -1 for the computer, but also for the second character of one person (0x1740b30). Computer players have profiles of their own, which RacketPlayer refuses.
     bool guest; u32 id; return RacketPlayer(*(s32*)(info + 0xc), guest, id) ? RacketOf(guest, id) : nullptr;
 }
 static s32 (*s_subModels)(SubModels*);
