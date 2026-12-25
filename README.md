@@ -26,9 +26,9 @@ Remove other Switch Sports mods first: an outfit made for LayeredFS keeps its ol
 
 ELSA together with SaltyNX (the part behind FPSLocker and ReverseNX-RT) stopped the game at the start on one Switch, with ELSA 0.2.0 and SaltyNX 2.1.4. The likely cause is that the two together need too much memory, but this is not proven. ELSA 0.3.0 needs about 0.5 MB more than 0.2.0, so expect the same.
 
-With ELSA 0.2.0 and 0.3.0 the game stops when two or more accounts play together and an added outfit is on (Clancy Breach, both Torchbearer outfits, The Contract TB). Update to 0.3.1. The fix is tested on a PC with the game's own code, not yet on a Switch.
-
 What helped there: add the line `X0100D2F00D5C0000` to `sd:/SaltySD/exceptions.txt`. SaltyNX then skips Switch Sports. FPSLocker and ReverseNX-RT no longer work in this game, other games are not affected. Do this **before** you install or update ELSA.
+
+With ELSA 0.2.0 and 0.3.0 the game stops when two or more accounts play together and an added outfit is on (Clancy Breach, both Torchbearer outfits, The Contract TB). Update to 0.3.1. The fix is tested on a PC with the game's own code, not yet on a Switch.
 
 **Offline play only.** Use Play Locally. ELSA closes Play with Friends while a mod is on, and removes Play Globally from the title screen.
 
